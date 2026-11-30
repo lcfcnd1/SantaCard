@@ -63,12 +63,15 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
   });
   if (!parsed.ok) return json({ error: parsed.error }, 400);
 
-  const photo = form.get("photo");
-  if (!(photo instanceof File) || photo.size === 0 || photo.size > 2_000_000) {
-    return json({ error: "La foto tiene que ser un archivo de hasta 2 MB." }, 400);
+  const photos = form.getAll("photos").filter((item): item is File => item instanceof File && item.size > 0);
+  if (photos.length < 1 || photos.length > 5) {
+    return json({ error: "Subí entre 1 y 5 fotos. Cada una es una página." }, 400);
   }
-  if (!["image/jpeg", "image/png", "image/webp"].includes(photo.type)) {
-    return json({ error: "La foto tiene que ser JPG, PNG o WebP." }, 400);
+  if (photos.some((photo) => photo.size > 2_000_000)) {
+    return json({ error: "Cada foto tiene que pesar hasta 2 MB." }, 400);
+  }
+  if (photos.some((photo) => !["image/jpeg", "image/png", "image/webp"].includes(photo.type))) {
+    return json({ error: "Las fotos tienen que ser JPG, PNG o WebP." }, 400);
   }
   if (hasAudio && audio instanceof File) {
     if (audio.size > 1_500_000) return json({ error: "El audio es demasiado pesado." }, 400);
@@ -80,11 +83,16 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
   const id = crypto.randomUUID();
   const previewToken = randomToken();
   const viewToken = randomToken();
-  const photoKey = `photo-${id}.jpg`;
-  const audioKey = hasAudio ? `audio-${id}` : null;
-  await context.env.MEDIA.put(photoKey, await photo.arrayBuffer(), {
-    httpMetadata: { contentType: photo.type || "image/jpeg" },
-  });
+  const photoKeys: string[] = [];
+  for (let index = 0; index < photos.length; index += 1) {
+    const photo = photos[index];
+    const photoKey = `photo-${id}-${index}.jpg`;
+    photoKeys.push(photoKey);
+    await context.env.MEDIA.put(photoKey, await photo.arrayBuffer(), {
+      httpMetadata: { contentType: photo.type || "image/jpeg" },
+    });
+  }
+  const audioKey = hasAudio && audio instanceof File ? `audio-${id}` : null;
   if (audioKey && audio instanceof File) {
     await context.env.MEDIA.put(audioKey, await audio.arrayBuffer(), {
       httpMetadata: { contentType: audio.type || "audio/webm" },
@@ -95,8 +103,8 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
   await context.env.DB.prepare(
     `INSERT INTO orders (
       id, email, buyer_name, child_name, behavior, wishes_json, message_text,
-      photo_key, audio_key, status, preview_token, view_token, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+      photo_key, photos_json, audio_key, status, preview_token, view_token, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
   )
     .bind(
       id,
@@ -106,7 +114,8 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
       value.behavior,
       "[]",
       value.messageText,
-      photoKey,
+      photoKeys[0],
+      JSON.stringify(photoKeys),
       audioKey,
       previewToken,
       viewToken,
@@ -134,9 +143,9 @@ async function view(context: EventContext<Env, string, unknown>, token: string) 
 async function media(context: EventContext<Env, string, unknown>, key: string, url: URL) {
   const token = url.searchParams.get("token") ?? "";
   const order = await context.env.DB.prepare(
-    "SELECT * FROM orders WHERE photo_key = ? OR audio_key = ?",
+    "SELECT * FROM orders WHERE photo_key = ? OR audio_key = ? OR instr(ifnull(photos_json, ''), ?) > 0",
   )
-    .bind(key, key)
+    .bind(key, key, key)
     .first<OrderRow>();
   if (!order) return json({ error: "No encontrado." }, 404);
   const allowed = order.preview_token === token || (order.view_token === token && order.status === "paid");

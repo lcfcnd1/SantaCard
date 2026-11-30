@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BEATS, TEMPLATE } from "../../shared/catalog";
+import { letterTimeline } from "../../shared/catalog";
 import { exportLetterVideo } from "./exportMp4";
 import { LetterStage, type LetterData } from "./LetterStage";
 
@@ -27,6 +27,7 @@ export function LetterExperience({
   }
 
   function play() {
+    const timeline = letterTimeline(Math.max(1, data.photoUrls.length));
     clearTimers();
     const audio = audioRef.current;
     if (audio) {
@@ -39,13 +40,13 @@ export function LetterExperience({
     requestAnimationFrame(() => {
       setPlaying(true);
       if (audio && !reduced) {
-        timers.current.push(window.setTimeout(() => void audio.play().catch(() => undefined), BEATS.message * 1000));
+        timers.current.push(window.setTimeout(() => void audio.play().catch(() => undefined), timeline.messageAt * 1000));
       }
       timers.current.push(
         window.setTimeout(() => {
           setPlaying(false);
           setSettled(true);
-        }, TEMPLATE.durationMs + 200),
+        }, timeline.durationMs + 200),
       );
     });
   }
@@ -94,7 +95,7 @@ export function LetterExperience({
         </div>
       ) : null}
       {error ? <p className="error">{error}</p> : null}
-      <p className="note">Dura 30 segundos. {allowDownload ? "El video se arma en este dispositivo y no se sube a ningún lado." : "La marca de agua sale cuando el pago está aprobado."}</p>
+      <p className="note">Dura {Math.round(letterTimeline(Math.max(1, data.photoUrls.length)).durationMs / 1000)} segundos. {allowDownload ? "El video se arma en este dispositivo y no se sube a ningún lado." : "La marca de agua sale cuando el pago está aprobado."}</p>
     </div>
   );
 }

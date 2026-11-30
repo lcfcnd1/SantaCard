@@ -12,6 +12,7 @@ export type OrderRow = {
   wishes_json: string;
   message_text: string;
   photo_key: string;
+  photos_json: string | null;
   audio_key: string | null;
   status: string;
   preview_token: string;
@@ -24,17 +25,33 @@ export type OrderRow = {
 };
 
 export function present(order: OrderRow, token: string, watermark: boolean, priceLabel: string) {
+  const keys = photoKeys(order);
   return {
     childName: order.child_name,
+    buyerName: order.buyer_name,
     behavior: order.behavior,
     messageText: order.message_text,
-    photoUrl: `/api/media/${encodeURIComponent(order.photo_key)}?token=${token}`,
+    photoUrls: keys.map((key) => `/api/media/${encodeURIComponent(key)}?token=${token}`),
     audioUrl: order.audio_key ? `/api/media/${encodeURIComponent(order.audio_key)}?token=${token}` : null,
     watermark,
     folio: order.view_token.slice(-4).toUpperCase(),
     status: order.status,
     priceLabel,
   };
+}
+
+function photoKeys(order: OrderRow) {
+  if (order.photos_json) {
+    try {
+      const parsed = JSON.parse(order.photos_json) as unknown;
+      if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string") && parsed.length) {
+        return parsed;
+      }
+    } catch {
+      /* la carta vieja guarda una sola foto */
+    }
+  }
+  return [order.photo_key];
 }
 
 export async function findByPreview(env: Env, token: string) {

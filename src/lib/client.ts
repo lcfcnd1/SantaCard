@@ -8,7 +8,8 @@ export type LetterPayload = {
   childName: string;
   behavior: string;
   messageText: string;
-  photoUrl: string;
+  photoUrls: string[];
+  buyerName: string;
   audioUrl: string | null;
   watermark: boolean;
   folio: string;

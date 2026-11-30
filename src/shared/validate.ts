@@ -25,13 +25,6 @@ export function cleanPersonName(raw: string, min = 2): string | null {
   return name;
 }
 
-export function cleanOptionalName(raw: string): string | null {
-  const name = raw.trim().replace(/\s+/g, " ");
-  if (!name) return "";
-  if (name.length > 40 || !NAME.test(name)) return null;
-  return name;
-}
-
 export function parseBehavior(raw: string): Behavior | null {
   if (raw === "muy_bien" || raw === "bien" || raw === "mejorar") return raw;
   return null;
@@ -60,8 +53,8 @@ export function readOrderFields(fields: {
   }
   const email = cleanEmail(fields.email);
   if (!email) return { ok: false, error: "El email no es válido." };
-  const buyerName = cleanOptionalName(fields.buyerName);
-  if (buyerName === null) return { ok: false, error: "Revisá el nombre de quien encarga." };
+  const buyerName = cleanPersonName(fields.buyerName);
+  if (!buyerName) return { ok: false, error: "Escribí tu nombre. Aparece en la tapa de la carta." };
   const childName = cleanPersonName(fields.childName);
   if (!childName) return { ok: false, error: "Escribí el nombre del niño o la niña." };
   const behavior = parseBehavior(fields.behavior);

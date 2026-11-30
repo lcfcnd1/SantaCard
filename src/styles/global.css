@@ -140,7 +140,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 .note { color: var(--muted); font-size: 0.92rem; }
 
-.photo-preview, .portrait-preview {
+.photo-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.photo-grid img {
+  width: 72px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 0.4rem;
+  border: 2px solid var(--gold);
+}
+
+.portrait-preview {
   width: 96px;
   height: 120px;
   object-fit: cover;

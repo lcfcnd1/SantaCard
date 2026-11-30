@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { BEHAVIORS, TEMPLATE, formatArs } from "../shared/catalog";
 import { readOrderFields } from "../shared/validate";
@@ -10,8 +10,8 @@ export function OrderPage() {
   const [mode, setMode] = useState<"texto" | "audio">("texto");
   const [audio, setAudio] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
-  const [photoName, setPhotoName] = useState("");
-  const [preview, setPreview] = useState("");
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [previews, setPreviews] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -27,11 +27,22 @@ export function OrderPage() {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
   }, [audioUrl]);
 
+  function onPhotos(event: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(event.target.files ?? []).slice(0, TEMPLATE.maxPhotos);
+    setPreviews((current) => {
+      current.forEach((url) => URL.revokeObjectURL(url));
+      return picked.map((file) => URL.createObjectURL(file));
+    });
+    setPhotos(picked);
+    if ((event.target.files?.length ?? 0) > TEMPLATE.maxPhotos) {
+      setError("Solo se usan las primeras 5 fotos.");
+    }
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     const form = new FormData(event.currentTarget);
-    const photo = form.get("photo");
     const parsed = readOrderFields({
       email: String(form.get("email") ?? ""),
       buyerName: String(form.get("buyerName") ?? ""),
@@ -46,8 +57,8 @@ export function OrderPage() {
       setError(parsed.error);
       return;
     }
-    if (!(photo instanceof File) || photo.size === 0) {
-      setError("Elegí una foto.");
+    if (photos.length < 1) {
+      setError("Elegí entre 1 y 5 fotos. Cada una es una página.");
       return;
     }
     if (mode === "audio" && !audio) {
@@ -56,7 +67,6 @@ export function OrderPage() {
     }
     setBusy(true);
     try {
-      const jpeg = await compressPhoto(photo);
       const body = new FormData();
       body.set("email", parsed.value.email);
       body.set("buyerName", parsed.value.buyerName);
@@ -65,7 +75,9 @@ export function OrderPage() {
       body.set("messageText", parsed.value.messageText);
       body.set("consent", "true");
       body.set("company", String(form.get("company") ?? ""));
-      body.set("photo", jpeg, "foto.jpg");
+      for (const photo of photos) {
+        body.append("photos", await compressPhoto(photo), "foto.jpg");
+      }
       if (mode === "audio" && audio) body.set("audio", audio, "mensaje.webm");
       const response = await fetch("/api/orders", { method: "POST", body });
       const data = await readJson<{ previewPath: string }>(response);
@@ -93,8 +105,8 @@ export function OrderPage() {
           <input name="email" type="email" required autoComplete="email" />
         </label>
         <label>
-          Tu nombre, si querés que el email te salude
-          <input name="buyerName" type="text" autoComplete="name" />
+          Tu nombre, el que va en la tapa
+          <input name="buyerName" type="text" required autoComplete="name" />
         </label>
         <label>
           Nombre del niño o la niña
@@ -110,21 +122,23 @@ export function OrderPage() {
           ))}
         </fieldset>
         <label className="file">
-          Foto
+          Fotos, hasta 5. Cada una es una página
           <input
-            name="photo"
+            name="photos"
             type="file"
             accept="image/*"
-            required
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              setPhotoName(file?.name ?? "");
-              if (preview) URL.revokeObjectURL(preview);
-              setPreview(file ? URL.createObjectURL(file) : "");
-            }}
+            multiple
+            required={photos.length === 0}
+            onChange={onPhotos}
           />
         </label>
-        {preview ? <img className="photo-preview" src={preview} alt={photoName ? `Foto elegida: ${photoName}` : ""} /> : null}
+        {previews.length > 0 ? (
+          <div className="photo-grid">
+            {previews.map((url, index) => (
+              <img key={url} src={url} alt={`Foto ${index + 1}`} />
+            ))}
+          </div>
+        ) : null}
         <fieldset>
           <legend>Mensaje de casa</legend>
           <div className="mode">
@@ -155,7 +169,7 @@ export function OrderPage() {
         </fieldset>
         <label className="consent">
           <input name="consent" type="checkbox" required />
-          <span>Soy madre, padre o adulto responsable y autorizo a usar esta foto y este audio solo para armar esta carta.</span>
+          <span>Soy madre, padre o adulto responsable y autorizo a usar estas fotos y este audio solo para armar esta carta.</span>
         </label>
         {error ? <p className="error">{error}</p> : null}
         <button type="submit" disabled={busy}>{busy ? "Guardando…" : "Ver la vista previa"}</button>

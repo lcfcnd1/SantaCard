@@ -1,7 +1,7 @@
 import { Muxer, ArrayBufferTarget } from "mp4-muxer";
-import { BEATS, TEMPLATE } from "../../shared/catalog";
+import { letterTimeline } from "../../shared/catalog";
 import type { LetterData } from "./LetterStage";
-import { FRAME, loadPhoto, paintFrame } from "./paint";
+import { FRAME, loadCoverArt, loadPhoto, paintFrame } from "./paint";
 
 const FPS = 24;
 
@@ -9,19 +9,22 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     throw new Error("Este navegador no puede armar el MP4. La carta se puede ver y compartir desde esta página.");
   }
-  await document.fonts.load("560 92px Fraunces");
-  await document.fonts.load("420 40px Literata");
+  await document.fonts.load("560 108px Fraunces");
+  await document.fonts.load("italic 560 42px Fraunces");
   await document.fonts.ready;
+  await loadCoverArt();
 
-  const photo = await loadPhoto(data.photoUrl);
+  const photos = await Promise.all((data.photoUrls.length ? data.photoUrls : []).map((url) => loadPhoto(url)));
+  if (!photos.length) throw new Error("La carta no tiene fotos.");
   const canvas = document.createElement("canvas");
   canvas.width = FRAME.width;
   canvas.height = FRAME.height;
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("No se pudo preparar el cuadro.");
 
-  const duration = TEMPLATE.durationMs / 1000;
-  const audioSamples = data.audioUrl ? await decodeMessage(data.audioUrl, duration) : null;
+  const timeline = letterTimeline(photos.length);
+  const duration = timeline.durationMs / 1000;
+  const audioSamples = data.audioUrl ? await decodeMessage(data.audioUrl, timeline.messageAt, duration) : null;
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
@@ -60,7 +63,7 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
 
   for (let index = 0; index < frames; index += 1) {
     if (encoderError) throw encoderError;
-    paintFrame(ctx, data, photo, index / FPS);
+    paintFrame(ctx, data, photos, index / FPS);
     const frame = new VideoFrame(canvas, {
       timestamp: Math.round((index * 1_000_000) / FPS),
       duration: Math.round(1_000_000 / FPS),
@@ -92,7 +95,7 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
   }
 
   muxer.finalize();
-  photo.close();
+  photos.forEach((item) => item.close());
   onProgress(1);
   const blob = new Blob([target.buffer], { type: "video/mp4" });
   const url = URL.createObjectURL(blob);
@@ -150,13 +153,13 @@ async function createAudioEncoder(muxer: Muxer<ArrayBufferTarget>, wanted: boole
   }
 }
 
-async function decodeMessage(url: string, duration: number) {
+async function decodeMessage(url: string, startSec: number, duration: number) {
   try {
     const bytes = await fetch(url).then((response) => response.arrayBuffer());
     const context = new AudioContext();
     const decoded = await context.decodeAudioData(bytes.slice(0));
     await context.close();
-    return mixMono(decoded, 48_000, BEATS.message, duration);
+    return mixMono(decoded, 48_000, startSec, duration);
   } catch {
     return null;
   }

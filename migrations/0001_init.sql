@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS orders (
   wishes_json TEXT NOT NULL,
   message_text TEXT NOT NULL DEFAULT '',
   photo_key TEXT NOT NULL,
+  photos_json TEXT,
   audio_key TEXT,
   status TEXT NOT NULL,
   preview_token TEXT NOT NULL UNIQUE,

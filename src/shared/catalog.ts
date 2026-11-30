@@ -1,8 +1,8 @@
 export const TEMPLATE = {
   slug: "carta-completa",
   name: "La carta de Nochebuena",
-  durationMs: 30_000,
   maxAudioSeconds: 20,
+  maxPhotos: 5,
 } as const;
 
 export const DEFAULT_PRICE_ARS = 15000;
@@ -25,12 +25,41 @@ export const BEHAVIORS = {
 export type Behavior = keyof typeof BEHAVIORS;
 
 export const BEATS = {
-  open: 1.5,
-  photo: 3.2,
-  year: 10.2,
-  message: 17.6,
-  sign: 24.4,
+  cover: 4.4,
+  image: 3.8,
+  year: 3.6,
+  message: 4.4,
+  sign: 3.2,
+  turn: 0.72,
 } as const;
+
+export type LetterTimeline = {
+  coverTurn: number;
+  imageTurns: number[];
+  yearTurn: number;
+  messageTurn: number;
+  signTurn: number;
+  messageAt: number;
+  durationMs: number;
+};
+
+export function letterTimeline(imageCount: number): LetterTimeline {
+  const count = Math.min(TEMPLATE.maxPhotos, Math.max(1, imageCount));
+  const imagesStart = BEATS.cover;
+  const imageTurns = Array.from({ length: count }, (_, index) => imagesStart + (index + 1) * BEATS.image - BEATS.turn);
+  const yearAt = imagesStart + count * BEATS.image;
+  const messageAt = yearAt + BEATS.year;
+  const signAt = messageAt + BEATS.message;
+  return {
+    coverTurn: BEATS.cover - BEATS.turn,
+    imageTurns,
+    yearTurn: yearAt + BEATS.year - BEATS.turn,
+    messageTurn: messageAt + BEATS.message - BEATS.turn,
+    signTurn: signAt + BEATS.sign - BEATS.turn,
+    messageAt,
+    durationMs: Math.round((signAt + BEATS.sign) * 1000),
+  };
+}
 
 export function priceFromEnv(raw: string | undefined): number {
   const n = Number(raw ?? DEFAULT_PRICE_ARS);
