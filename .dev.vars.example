@@ -1,0 +1,22 @@
+# Copiá este archivo a .dev.vars para el entorno local.
+# En Cloudflare Pages, los mismos nombres van como secretos o variables.
+# No subas .dev.vars al repositorio.
+
+# Precio de la única plantilla, en pesos, sin centavos.
+PRICE_ARS=15000
+
+# URL pública sin barra final. En local, la del sitio (Vite), no la del API.
+PUBLIC_SITE_URL=http://localhost:5173
+
+# Mercado Pago. Si MP_ACCESS_TOKEN está vacío, el checkout local simula el pago.
+MP_ACCESS_TOKEN=
+# Firma del webhook (Your integrations → Webhooks). Si está vacía, igual se
+# confirma el pago contra la API de Mercado Pago antes de entregar la carta.
+MP_WEBHOOK_SECRET=
+
+# SMTP de Gmail. Verificación en dos pasos y contraseña de aplicación.
+GMAIL_USER=
+GMAIL_APP_PASSWORD=
+
+# Código de Google Search Console (solo el valor de content, sin la etiqueta).
+GSC_VERIFICATION=

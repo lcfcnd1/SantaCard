@@ -1,0 +1,255 @@
+/// <reference types="@cloudflare/workers-types" />
+import { cleanEmail, readOrderFields } from "../../src/shared/validate";
+import type { Env } from "../env";
+import { json, randomToken, siteUrl } from "../lib/http";
+import { createPreference, fetchPayment, paymentMatches, verifyWebhookSignature } from "../lib/mercadopago";
+import {
+  findByPreview,
+  findByView,
+  markPaid,
+  present,
+  priceLabel,
+  sendMagicEmail,
+  templateName,
+  templatePrice,
+  type OrderRow,
+} from "../lib/orders";
+
+export const onRequest: PagesFunction<Env> = async (context) => {
+  const url = new URL(context.request.url);
+  const parts = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const method = context.request.method;
+  try {
+    if (method === "GET" && parts[0] === "config") return config(context.env);
+    if (method === "POST" && parts[0] === "orders" && parts.length === 1) return createOrder(context);
+    if (method === "GET" && parts[0] === "preview" && parts[1]) return preview(context, parts[1]);
+    if (method === "GET" && parts[0] === "view" && parts[1]) return view(context, parts[1]);
+    if (method === "GET" && parts[0] === "media" && parts[1]) return media(context, parts[1], url);
+    if (method === "POST" && parts[0] === "checkout") return checkout(context);
+    if (method === "POST" && parts[0] === "payments" && parts[1] === "sync") return syncPayment(context);
+    if (method === "POST" && parts[0] === "webhooks" && parts[1] === "mercadopago") return webhook(context);
+    if (method === "POST" && parts[0] === "magic") return magic(context);
+    if (method === "GET" && parts[0] === "account") return account(context, url);
+    return json({ error: "No encontrado." }, 404);
+  } catch (error) {
+    console.error(error);
+    const message = error instanceof Error ? error.message : "Error interno.";
+    const status = message.startsWith("Mercado Pago") ? 502 : 500;
+    return json({ error: message }, status);
+  }
+};
+
+function config(env: Env) {
+  return json({
+    priceArs: templatePrice(env),
+    priceLabel: priceLabel(env),
+    templateName,
+  });
+}
+
+async function createOrder(context: EventContext<Env, string, unknown>) {
+  const form = await context.request.formData();
+  const audio = form.get("audio");
+  const hasAudio = audio instanceof File && audio.size > 0;
+  const parsed = readOrderFields({
+    email: String(form.get("email") ?? ""),
+    buyerName: String(form.get("buyerName") ?? ""),
+    childName: String(form.get("childName") ?? ""),
+    behavior: String(form.get("behavior") ?? ""),
+    messageText: String(form.get("messageText") ?? ""),
+    hasAudio,
+    consent: ["true", "on", "1"].includes(String(form.get("consent") ?? "")),
+    honeypot: String(form.get("company") ?? ""),
+  });
+  if (!parsed.ok) return json({ error: parsed.error }, 400);
+
+  const photo = form.get("photo");
+  if (!(photo instanceof File) || photo.size === 0 || photo.size > 2_000_000) {
+    return json({ error: "La foto tiene que ser un archivo de hasta 2 MB." }, 400);
+  }
+  if (!["image/jpeg", "image/png", "image/webp"].includes(photo.type)) {
+    return json({ error: "La foto tiene que ser JPG, PNG o WebP." }, 400);
+  }
+  if (hasAudio && audio instanceof File) {
+    if (audio.size > 1_500_000) return json({ error: "El audio es demasiado pesado." }, 400);
+    if (!audio.type.startsWith("audio/") && audio.type !== "video/webm") {
+      return json({ error: "El audio tiene un formato que no podemos guardar." }, 400);
+    }
+  }
+
+  const id = crypto.randomUUID();
+  const previewToken = randomToken();
+  const viewToken = randomToken();
+  const photoKey = `photo-${id}.jpg`;
+  const audioKey = hasAudio ? `audio-${id}` : null;
+  await context.env.MEDIA.put(photoKey, await photo.arrayBuffer(), {
+    httpMetadata: { contentType: photo.type || "image/jpeg" },
+  });
+  if (audioKey && audio instanceof File) {
+    await context.env.MEDIA.put(audioKey, await audio.arrayBuffer(), {
+      httpMetadata: { contentType: audio.type || "audio/webm" },
+    });
+  }
+
+  const value = parsed.value;
+  await context.env.DB.prepare(
+    `INSERT INTO orders (
+      id, email, buyer_name, child_name, behavior, wishes_json, message_text,
+      photo_key, audio_key, status, preview_token, view_token, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      value.email,
+      value.buyerName,
+      value.childName,
+      value.behavior,
+      "[]",
+      value.messageText,
+      photoKey,
+      audioKey,
+      previewToken,
+      viewToken,
+      new Date().toISOString(),
+    )
+    .run();
+
+  return json({ previewPath: `/vista-previa/${previewToken}` }, 201);
+}
+
+async function preview(context: EventContext<Env, string, unknown>, token: string) {
+  const order = await findByPreview(context.env, token);
+  if (!order) return json({ error: "No encontramos esa vista previa." }, 404);
+  return json(present(order, token, true, priceLabel(context.env)));
+}
+
+async function view(context: EventContext<Env, string, unknown>, token: string) {
+  const order = await findByView(context.env, token);
+  if (!order || order.status !== "paid") {
+    return json({ error: "La carta todavía no está disponible." }, 404);
+  }
+  return json(present(order, token, false, priceLabel(context.env)));
+}
+
+async function media(context: EventContext<Env, string, unknown>, key: string, url: URL) {
+  const token = url.searchParams.get("token") ?? "";
+  const order = await context.env.DB.prepare(
+    "SELECT * FROM orders WHERE photo_key = ? OR audio_key = ?",
+  )
+    .bind(key, key)
+    .first<OrderRow>();
+  if (!order) return json({ error: "No encontrado." }, 404);
+  const allowed = order.preview_token === token || (order.view_token === token && order.status === "paid");
+  if (!allowed) return json({ error: "No autorizado." }, 403);
+  const object = await context.env.MEDIA.get(key);
+  if (!object) return json({ error: "No encontrado." }, 404);
+  const headers = new Headers();
+  headers.set("content-type", object.httpMetadata?.contentType || "application/octet-stream");
+  headers.set("cache-control", "private, max-age=3600");
+  headers.set("x-content-type-options", "nosniff");
+  return new Response(object.body, { headers });
+}
+
+async function checkout(context: EventContext<Env, string, unknown>) {
+  const body = (await context.request.json().catch(() => null)) as { previewToken?: string } | null;
+  const order = body?.previewToken ? await findByPreview(context.env, body.previewToken) : null;
+  if (!order) return json({ error: "No encontramos el encargo." }, 404);
+  if (order.status === "paid") return json({ error: "Esta carta ya está paga." }, 409);
+
+  if (!context.env.MP_ACCESS_TOKEN) {
+    await markPaid(context.env, context.request, order, "simulado");
+    return json({ viewPath: `/carta/${order.view_token}` });
+  }
+
+  const site = siteUrl(context.env, context.request);
+  const preference = await createPreference(context.env, {
+    orderId: order.id,
+    title: `${templateName} para ${order.child_name}`,
+    price: templatePrice(context.env),
+    email: order.email,
+    previewToken: order.preview_token,
+    site,
+  });
+  await context.env.DB.prepare(
+    "UPDATE orders SET status = 'pending_payment', mp_preference_id = ? WHERE id = ?",
+  )
+    .bind(preference.preferenceId, order.id)
+    .run();
+  return json({ initPoint: preference.initPoint });
+}
+
+async function syncPayment(context: EventContext<Env, string, unknown>) {
+  const body = (await context.request.json().catch(() => null)) as { paymentId?: string; previewToken?: string } | null;
+  if (!body?.paymentId || !body.previewToken) return json({ error: "Faltan datos del pago." }, 400);
+  const order = await findByPreview(context.env, body.previewToken);
+  if (!order) return json({ error: "No encontramos el encargo." }, 404);
+  if (!context.env.MP_ACCESS_TOKEN) return json({ error: "Mercado Pago no está configurado." }, 400);
+  const payment = await fetchPayment(context.env, body.paymentId);
+  if (paymentMatches(payment, order.id, templatePrice(context.env))) {
+    await markPaid(context.env, context.request, order, String(payment.id));
+    return json({ status: "approved", viewPath: `/carta/${order.view_token}` });
+  }
+  return json({ status: payment.status, previewPath: `/vista-previa/${order.preview_token}` });
+}
+
+async function webhook(context: EventContext<Env, string, unknown>) {
+  if (!context.env.MP_ACCESS_TOKEN) return json({ ok: true });
+  const paymentId = await paymentIdFrom(context.request);
+  if (!paymentId) return json({ ok: true });
+  if (context.env.MP_WEBHOOK_SECRET) {
+    const valid = await verifyWebhookSignature(context.request, paymentId, context.env.MP_WEBHOOK_SECRET);
+    if (!valid) return json({ error: "Firma inválida." }, 401);
+  }
+  const payment = await fetchPayment(context.env, paymentId);
+  if (payment.status !== "approved" || !payment.external_reference) return json({ ok: true });
+  const order = await context.env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(payment.external_reference).first<OrderRow>();
+  if (order && paymentMatches(payment, order.id, templatePrice(context.env))) {
+    await markPaid(context.env, context.request, order, String(payment.id));
+  }
+  return json({ ok: true });
+}
+
+async function paymentIdFrom(request: Request) {
+  const url = new URL(request.url);
+  const fromQuery = url.searchParams.get("data.id") || url.searchParams.get("id");
+  if (request.method === "GET") return fromQuery;
+  const body = (await request.json().catch(() => null)) as { data?: { id?: string | number } } | null;
+  const fromBody = body?.data?.id;
+  return fromBody ? String(fromBody) : fromQuery;
+}
+
+async function magic(context: EventContext<Env, string, unknown>) {
+  const body = (await context.request.json().catch(() => null)) as { email?: string } | null;
+  const email = cleanEmail(String(body?.email ?? ""));
+  if (!email) return json({ error: "El email no es válido." }, 400);
+  const existing = await context.env.DB.prepare("SELECT id FROM orders WHERE email = ? LIMIT 1").bind(email).first();
+  if (existing) {
+    const token = randomToken();
+    const expires = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    await context.env.DB.prepare("INSERT INTO magic_links (token, email, expires_at) VALUES (?, ?, ?)").bind(token, email, expires).run();
+    await sendMagicEmail(context.env, context.request, email, token);
+  }
+  return json({ ok: true });
+}
+
+async function account(context: EventContext<Env, string, unknown>, url: URL) {
+  const token = url.searchParams.get("token") ?? "";
+  const link = await context.env.DB.prepare("SELECT email, expires_at FROM magic_links WHERE token = ?")
+    .bind(token)
+    .first<{ email: string; expires_at: string }>();
+  if (!link || link.expires_at < new Date().toISOString()) {
+    return json({ error: "El acceso venció o no existe. Pedí otro link." }, 401);
+  }
+  const result = await context.env.DB.prepare(
+    "SELECT child_name, status, view_token, created_at FROM orders WHERE email = ? ORDER BY created_at DESC",
+  )
+    .bind(link.email)
+    .all<{ child_name: string; status: string; view_token: string; created_at: string }>();
+  const orders = result.results.map((order) => ({
+    childName: order.child_name,
+    status: order.status,
+    createdAt: order.created_at,
+    viewPath: order.status === "paid" ? `/carta/${order.view_token}` : null,
+  }));
+  return json({ orders });
+}

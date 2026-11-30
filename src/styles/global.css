@@ -1,0 +1,184 @@
+:root {
+  --night: #07140f;
+  --pine: #173628;
+  --paper: #f3ead7;
+  --cream: #f7f1e4;
+  --ink: #24180f;
+  --muted: #6d5b49;
+  --red: #8f2d2a;
+  --gold: #c6a15a;
+  --line: rgba(36, 24, 15, 0.16);
+  color-scheme: dark;
+  font-family: Literata, Palatino, "Palatino Linotype", serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--cream);
+  background:
+    radial-gradient(900px 480px at 0% -10%, rgba(198, 161, 90, 0.14), transparent 55%),
+    radial-gradient(640px 420px at 100% 0%, rgba(143, 45, 42, 0.2), transparent 50%),
+    var(--night);
+}
+
+a { color: inherit; }
+
+button, input, textarea { font: inherit; }
+
+.topbar, .sheet, .narrow {
+  width: min(760px, calc(100% - 2rem));
+  margin-inline: auto;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.2rem 0;
+}
+
+.topbar a { text-decoration: none; font-family: Fraunces, Georgia, serif; }
+
+.sheet {
+  background: var(--paper);
+  color: var(--ink);
+  padding: clamp(1.2rem, 3vw, 2rem);
+  border-radius: 1.2rem 1.2rem 0.3rem 1.2rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  margin-bottom: 3rem;
+}
+
+.kicker {
+  margin: 0 0 0.4rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  color: var(--red);
+}
+
+h1, h2 {
+  font-family: Fraunces, Georgia, serif;
+  font-weight: 560;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+}
+
+h1 { margin: 0 0 0.6rem; font-size: clamp(2.2rem, 5vw, 3.4rem); }
+
+.help { color: var(--muted); margin-top: 0; }
+
+fieldset { border: 0; margin: 0; padding: 0; }
+legend { font-family: Fraunces, Georgia, serif; margin-bottom: 0.4rem; }
+
+label { display: grid; gap: 0.35rem; font-size: 0.95rem; }
+
+input[type="text"], input[type="email"], textarea, .file input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #fffaf1;
+  color: var(--ink);
+  border-radius: 0.55rem;
+  padding: 0.7rem 0.75rem;
+}
+
+textarea { min-height: 7rem; resize: vertical; }
+
+.choices { display: grid; gap: 0.45rem; }
+.choices label, .mode label, .consent {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  background: rgba(255, 250, 241, 0.7);
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.65rem 0.7rem;
+}
+
+.mode { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.mode label { flex: 1; }
+
+.row-actions, .audio-box { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+
+button, .button {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  background: var(--red);
+  color: var(--cream);
+  border-radius: 999px;
+  padding: 0.75rem 1.1rem;
+  font-family: Fraunces, Georgia, serif;
+  text-decoration: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+}
+
+button.ghost, a.ghost {
+  background: transparent;
+  color: var(--red);
+  box-shadow: inset 0 0 0 1px rgba(143, 45, 42, 0.4);
+}
+
+button:disabled { opacity: 0.6; cursor: wait; }
+
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.error {
+  background: #f8e4df;
+  color: #6d221f;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.6rem;
+  margin: 0;
+}
+
+.note { color: var(--muted); font-size: 0.92rem; }
+
+.photo-preview, .portrait-preview {
+  width: 96px;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 4rem 4rem 0.4rem 0.4rem;
+  border: 2px solid var(--gold);
+}
+
+.page-intro { width: min(760px, calc(100% - 2rem)); margin: 0 auto 1rem; }
+.page-intro h1 { font-size: clamp(2rem, 4vw, 3rem); }
+.page-intro p { color: #efe4cf; }
+
+.stack { display: grid; gap: 0.8rem; justify-items: start; }
+.orders { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: 0.7rem; }
+.orders li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 0.7rem;
+}
+
+.honeypot {
+  position: absolute;
+  left: -9999px;
+  height: 0;
+  overflow: hidden;
+}
+
+.progress {
+  height: 0.4rem;
+  width: min(240px, 100%);
+  background: rgba(143, 45, 42, 0.15);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--red);
+}

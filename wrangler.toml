@@ -1,0 +1,12 @@
+name = "santa-card"
+compatibility_date = "2025-12-01"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "santa-card"
+database_id = "00000000-0000-0000-0000-000000000001"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "santa-card-media"

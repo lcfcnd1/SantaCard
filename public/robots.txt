@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /encargar
+Disallow: /shell
+Disallow: /vista-previa
+Disallow: /carta
+Disallow: /cuenta
+Disallow: /pago
+Disallow: /api
+
+Sitemap: __SITE_URL__/sitemap.xml
