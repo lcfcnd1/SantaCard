@@ -2,7 +2,7 @@
 import { applyTokens, tokenValues } from "../src/shared/tokens";
 import type { Env } from "./env";
 
-const PRIVATE = /^\/(encargar|shell|vista-previa|carta|cuenta|pago|api)(\/|$)/;
+const PRIVATE = /^\/(encargar|shell|vista-previa|carta|cuenta|pago|api|admin)(\/|$)/;
 
 export const onRequest: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);

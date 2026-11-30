@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { BEHAVIORS, TEMPLATE } from "../shared/catalog";
 import { readOrderFields } from "../shared/validate";
 import { compressPhoto, fetchSiteConfig, readJson } from "../lib/client";
+import { track } from "../lib/track";
 
 export function OrderPage() {
   const navigate = useNavigate();
@@ -19,6 +20,7 @@ export function OrderPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    track("start_create");
     document.title = "Encargar la carta · Papá Noel";
     fetchSiteConfig()
       .then((data) => setPrice(data.priceLabel))
@@ -158,7 +160,7 @@ export function OrderPage() {
           <legend>Personalización</legend>
           <p className="note">Cada una que marques suma su página y su tiempo a la carta.</p>
           <label className="consent">
-            <input type="checkbox" checked={includeMessage} onChange={(event) => setIncludeMessage(event.target.checked)} />
+            <input type="checkbox" checked={includeMessage} onChange={(event) => { setIncludeMessage(event.target.checked); if (event.target.checked) track("toggle_written"); }} />
             <span>Mensaje escrito</span>
           </label>
           {includeMessage ? (
@@ -168,7 +170,7 @@ export function OrderPage() {
             </label>
           ) : null}
           <label className="consent">
-            <input type="checkbox" checked={includeAudio} onChange={(event) => setIncludeAudio(event.target.checked)} />
+            <input type="checkbox" checked={includeAudio} onChange={(event) => { setIncludeAudio(event.target.checked); if (event.target.checked) track("toggle_audio"); }} />
             <span>Audio</span>
           </label>
           {includeAudio ? (
@@ -182,7 +184,7 @@ export function OrderPage() {
             />
           ) : null}
           <label className="consent">
-            <input type="checkbox" checked={includeDrawing} onChange={(event) => setIncludeDrawing(event.target.checked)} />
+            <input type="checkbox" checked={includeDrawing} onChange={(event) => { setIncludeDrawing(event.target.checked); if (event.target.checked) track("toggle_drawing"); }} />
             <span>Dibujo</span>
           </label>
           {includeDrawing ? <DrawingPad ref={drawingRef} /> : null}

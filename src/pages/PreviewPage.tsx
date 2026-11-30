@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { LetterExperience } from "../templates/carta-completa/LetterExperience";
 import { fetchSiteConfig, readJson, type LetterPayload } from "../lib/client";
+import { track } from "../lib/track";
 
 export function PreviewPage() {
   const { token = "" } = useParams();
@@ -17,13 +18,17 @@ export function PreviewPage() {
       .catch(() => undefined);
     fetch(`/api/preview/${token}`)
       .then((response) => readJson<LetterPayload>(response))
-      .then(setLetter)
+      .then((data) => {
+        setLetter(data);
+        track("preview_view", data.orderId);
+      })
       .catch((cause: Error) => setError(cause.message));
   }, [token]);
 
   async function pay() {
     setBusy(true);
     setError("");
+    track("checkout_click", letter?.orderId);
     try {
       const response = await fetch("/api/checkout", {
         method: "POST",

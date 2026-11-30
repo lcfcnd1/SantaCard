@@ -254,6 +254,20 @@
       <a class="dock-link" href="/cuenta">Mis encargos</a>
       <a class="button dock-button" href="/encargar">Encargar</a>
     </nav>
+    <script>
+      (function () {
+        try {
+          var key = "santa_sid";
+          var id = localStorage.getItem(key);
+          if (!id) {
+            id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
+            localStorage.setItem(key, id);
+          }
+          var body = JSON.stringify({ sessionId: id, name: "page_view" });
+          if (navigator.sendBeacon) navigator.sendBeacon("/api/events", new Blob([body], { type: "application/json" }));
+        } catch (e) {}
+      })();
+    </script>
     <script type="module" src="/src/landing-demo.tsx"></script>
   </body>
 </html>

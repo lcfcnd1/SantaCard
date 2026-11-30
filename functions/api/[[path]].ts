@@ -4,6 +4,7 @@ import { cleanEmail, readOrderFields } from "../../src/shared/validate";
 import type { Env } from "../env";
 import { json, randomToken, siteUrl } from "../lib/http";
 import { QuotaError, assertCanRead, assertCanStore, recordRead, recordStore, sweepUnpaid } from "../lib/quota";
+import { acceptClientEvent, recordEvent } from "../lib/funnel";
 import { createPreference, fetchPayment, paymentMatches, verifyWebhookSignature } from "../lib/mercadopago";
 import {
   findByPreview,
@@ -33,6 +34,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (method === "POST" && parts[0] === "magic") return await magic(context);
     if (method === "GET" && parts[0] === "account") return await account(context, url);
     if (method === "POST" && parts[0] === "account") return await accountByEmail(context);
+    if (method === "POST" && parts[0] === "events" && parts.length === 1) return await acceptClientEvent(context.env, context.request);
     return json({ error: "No encontrado." }, 404);
   } catch (error) {
     console.error(error);
@@ -264,8 +266,9 @@ async function webhook(context: EventContext<Env, string, unknown>) {
   const payment = await fetchPayment(context.env, paymentId);
   if (payment.status !== "approved" || !payment.external_reference) return json({ ok: true });
   const order = await context.env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(payment.external_reference).first<OrderRow>();
-  if (order && paymentMatches(payment, order.id, templatePrice(context.env))) {
+  if (order && order.status !== "paid" && paymentMatches(payment, order.id, templatePrice(context.env))) {
     await markPaid(context.env, context.request, order, String(payment.id));
+    await recordEvent(context.env, { sessionId: "servermp", name: "payment_approved", orderId: order.id });
   }
   return json({ ok: true });
 }

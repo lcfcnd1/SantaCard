@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { letterScript } from "../../shared/catalog";
+import { track } from "../../lib/track";
 import { exportLetterVideo } from "./exportMp4";
 import { LetterStage, type LetterData } from "./LetterStage";
 
@@ -101,6 +102,7 @@ export function LetterExperience({
   }
 
   async function download() {
+    track("mp4_download", data.orderId);
     setError("");
     setProgress(0);
     try {

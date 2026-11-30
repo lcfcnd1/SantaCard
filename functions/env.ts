@@ -19,4 +19,5 @@ export interface Env {
   QUOTA_ORDER_RATE_PER_MIN?: string;
   QUOTA_MEDIA_RATE_PER_MIN?: string;
   QUOTA_ORDER_BYTES?: string;
+  ADMIN_KEY?: string;
 }

@@ -32,3 +32,5 @@ GSC_VERIFICATION=
 # QUOTA_ORDER_RATE_PER_MIN=6
 # QUOTA_MEDIA_RATE_PER_MIN=90
 # QUOTA_ORDER_BYTES=12000000
+
+# ADMIN_KEY es un secreto de Pages para /admin/stats. No lo guardes en el repo.

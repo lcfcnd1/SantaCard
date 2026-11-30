@@ -183,6 +183,20 @@ export async function recordRead(env: Env) {
   await addMeter(env, monthPeriod(), { classB: 1 });
 }
 
+export async function quotaAllows(env: Env) {
+  try {
+    await ensureSchema(env);
+    const day = await readMeter(env, dayPeriod());
+    return (day?.requests ?? 0) < quotaLimits(env).dailyRequests;
+  } catch {
+    return false;
+  }
+}
+
+export async function noteApiRequest(env: Env) {
+  await addMeter(env, dayPeriod(), { requests: 1 });
+}
+
 type DraftRow = {
   id: string;
   photo_key: string;
