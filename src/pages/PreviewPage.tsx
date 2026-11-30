@@ -52,16 +52,17 @@ export function PreviewPage() {
         <p>Esta versión lleva marca de agua. Al acreditarse el pago de {priceLabel ?? "…"}, el link listo aparece en pantalla para que lo guardes.</p>
         {letter.status === "paid" ? (
           <p className="note">Este encargo ya está pago. Abrí la carta desde el link guardado o desde Mis encargos con tu email.</p>
-        ) : (
-          <button type="button" onClick={() => void pay()} disabled={busy || !priceLabel}>
-            {busy ? "Yendo a Mercado Pago…" : `Pagar ${priceLabel ?? "…"}`}
-          </button>
-        )}
+        ) : null}
         {error ? <p className="error">{error}</p> : null}
       </div>
       <div style={{ marginBottom: "2rem" }}>
         <LetterExperience data={letter} allowDownload={false} />
       </div>
+      {letter.status === "paid" ? null : (
+        <button type="button" className="pay-float" onClick={() => void pay()} disabled={busy || !priceLabel}>
+          {busy ? "Yendo a Mercado Pago…" : `Pagar ${priceLabel ?? "…"}`}
+        </button>
+      )}
     </>
   );
 }

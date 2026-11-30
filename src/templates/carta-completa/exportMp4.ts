@@ -23,6 +23,7 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
   if (!ctx) throw new Error("No se pudo preparar el cuadro.");
 
   const decoded = data.audioUrl ? await decodeAudio(data.audioUrl) : null;
+  const music = await decodeAudio("/song.mp3");
   const drawing = data.drawingUrl ? await loadPhoto(data.drawingUrl).catch(() => null) : null;
   const script = letterScript({
     orderId: data.orderId,
@@ -33,14 +34,28 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
     drawingUrl: drawing ? data.drawingUrl : null,
   });
   const duration = script.durationMs / 1000;
-  const audioSamples = decoded && script.audioAt != null ? mixMono(decoded, 48_000, script.audioAt, duration) : null;
+  const voicePage = script.pages.find((page) => page.kind === "audio");
+  const audioSamples = music
+    ? mixScore(music, decoded, voicePage && script.audioAt != null ? script.audioAt : null, voicePage?.duration ?? 0, 48_000, duration)
+    : decoded && script.audioAt != null
+      ? mixMono(decoded, 48_000, script.audioAt, duration)
+      : null;
+  const canEncodeAudio = Boolean(audioSamples)
+    && typeof AudioEncoder !== "undefined"
+    && Boolean((await AudioEncoder.isConfigSupported({
+      codec: "mp4a.40.2",
+      sampleRate: 48_000,
+      numberOfChannels: 1,
+      bitrate: 96_000,
+    })).supported);
+  if (audioSamples && !canEncodeAudio) {
+    throw new Error("Este navegador no puede guardar el audio en el MP4. La carta igual se puede ver y escuchar acá.");
+  }
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
     video: { codec: "avc", width: FRAME.width, height: FRAME.height },
-    audio: audioSamples
-      ? { codec: "aac", numberOfChannels: 1, sampleRate: 48000 }
-      : undefined,
+    audio: canEncodeAudio ? { codec: "aac", numberOfChannels: 1, sampleRate: 48_000 } : undefined,
     fastStart: "in-memory",
     firstTimestampBehavior: "offset",
   });
@@ -67,7 +82,13 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
     avc: { format: "avc" },
   });
 
-  const audioEncoder = await createAudioEncoder(muxer, Boolean(audioSamples));
+  let audioEncoderError: Error | null = null;
+  let audioChunks = 0;
+  const audioEncoder = await createAudioEncoder(muxer, Boolean(audioSamples), (error) => {
+    audioEncoderError = error;
+  }, () => {
+    audioChunks += 1;
+  });
   const frames = Math.round(duration * FPS);
 
   for (let index = 0; index < frames; index += 1) {
@@ -104,8 +125,19 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
       });
       audioEncoder.encode(audioData);
       audioData.close();
+      if (audioEncoder.encodeQueueSize > 8) {
+        await new Promise<void>((resolve) => {
+          const check = () => {
+            if (audioEncoder.encodeQueueSize <= 2) resolve();
+            else setTimeout(check, 12);
+          };
+          check();
+        });
+      }
     }
     await audioEncoder.flush();
+    if (audioEncoderError) throw audioEncoderError;
+    if (audioChunks < 1) throw new Error("No se pudo codificar el audio de la carta.");
   }
 
   muxer.finalize();
@@ -142,7 +174,12 @@ function pickCodec() {
   }, Promise.resolve(null));
 }
 
-async function createAudioEncoder(muxer: Muxer<ArrayBufferTarget>, wanted: boolean) {
+async function createAudioEncoder(
+  muxer: Muxer<ArrayBufferTarget>,
+  wanted: boolean,
+  onError: (error: Error) => void,
+  onChunk: () => void,
+) {
   if (!wanted || typeof AudioEncoder === "undefined") return null;
   try {
     const supported = await AudioEncoder.isConfigSupported({
@@ -153,8 +190,11 @@ async function createAudioEncoder(muxer: Muxer<ArrayBufferTarget>, wanted: boole
     });
     if (!supported.supported) return null;
     const encoder = new AudioEncoder({
-      output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
-      error: () => undefined,
+      output: (chunk, meta) => {
+        muxer.addAudioChunk(chunk, meta);
+        onChunk();
+      },
+      error: (error) => onError(error instanceof Error ? error : new Error(String(error))),
     });
     encoder.configure({
       codec: "mp4a.40.2",
@@ -178,6 +218,49 @@ async function decodeAudio(url: string) {
   } catch {
     return null;
   }
+}
+
+const MUSIC_GAIN = 0.42;
+const DUCK_GAIN = 0.1;
+const FADE_SEC = 1;
+
+function channelSample(buffer: AudioBuffer, sourceIndex: number) {
+  if (sourceIndex < 0) return 0;
+  const left = buffer.getChannelData(0);
+  const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
+  const i0 = Math.floor(sourceIndex);
+  if (i0 >= left.length) return 0;
+  const i1 = Math.min(left.length - 1, i0 + 1);
+  const frac = sourceIndex - i0;
+  let sample = left[i0] * (1 - frac) + left[i1] * frac;
+  if (right) sample = (sample + right[i0] * (1 - frac) + right[i1] * frac) / 2;
+  return sample;
+}
+
+function mixScore(
+  music: AudioBuffer,
+  voice: AudioBuffer | null,
+  voiceStart: number | null,
+  voiceDuration: number,
+  sampleRate: number,
+  durationSec: number,
+) {
+  const total = Math.floor(sampleRate * durationSec);
+  const output = new Float32Array(total);
+  for (let index = 0; index < total; index += 1) {
+    const time = index / sampleRate;
+    let musicGain = MUSIC_GAIN;
+    if (voice && voiceStart != null && time >= voiceStart && time < voiceStart + voiceDuration) musicGain = DUCK_GAIN;
+    const remain = durationSec - time;
+    const fade = remain < FADE_SEC ? Math.max(0, remain / FADE_SEC) : 1;
+    let sample = channelSample(music, time * music.sampleRate) * musicGain * fade;
+    if (voice && voiceStart != null) {
+      const voiceTime = time - voiceStart;
+      if (voiceTime >= 0) sample += channelSample(voice, voiceTime * voice.sampleRate) * fade;
+    }
+    output[index] = Math.max(-1, Math.min(1, sample));
+  }
+  return output;
 }
 
 function mixMono(buffer: AudioBuffer, sampleRate: number, startSec: number, durationSec: number) {

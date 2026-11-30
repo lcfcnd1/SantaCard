@@ -17,13 +17,23 @@ export function LetterExperience({
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
+  const musicRef = useRef<HTMLAudioElement>(null);
   const timers = useRef<number[]>([]);
+  const volumeTick = useRef<number | null>(null);
 
-  useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
+  useEffect(() => () => {
+    timers.current.forEach((id) => window.clearTimeout(id));
+    if (volumeTick.current) window.clearInterval(volumeTick.current);
+    musicRef.current?.pause();
+  }, []);
 
   function clearTimers() {
     timers.current.forEach((id) => window.clearTimeout(id));
     timers.current = [];
+    if (volumeTick.current) {
+      window.clearInterval(volumeTick.current);
+      volumeTick.current = null;
+    }
   }
 
   const audioSeconds = useAudioSeconds(data.audioUrl, data.audioSeconds);
@@ -37,23 +47,52 @@ export function LetterExperience({
     drawingUrl: staged.drawingUrl,
   });
 
+  const voicePage = script.pages.find((page) => page.kind === "audio");
+
   function play() {
     clearTimers();
     const audio = audioRef.current;
+    const music = musicRef.current;
     if (audio) {
       audio.pause();
       audio.currentTime = 0;
     }
+    if (music) {
+      music.pause();
+      music.currentTime = 0;
+      music.volume = 0.42;
+      void music.play().catch(() => undefined);
+    }
+    const started = performance.now();
+    const durationSec = script.durationMs / 1000;
+    const voiceStart = script.audioAt;
+    const voiceDuration = voicePage?.duration ?? 0;
+    volumeTick.current = window.setInterval(() => {
+      if (!music) return;
+      const elapsed = (performance.now() - started) / 1000;
+      if (elapsed >= durationSec) {
+        music.pause();
+        return;
+      }
+      let volume = voiceStart != null && elapsed >= voiceStart && elapsed < voiceStart + voiceDuration ? 0.1 : 0.42;
+      const remain = durationSec - elapsed;
+      if (remain < 1) volume *= Math.max(0, remain);
+      music.volume = volume;
+    }, 80);
     setSettled(false);
     setPlaying(false);
     setRun((value) => value + 1);
     requestAnimationFrame(() => {
       setPlaying(true);
       if (audio && script.audioAt != null && !reduced) {
-        timers.current.push(window.setTimeout(() => void audio.play().catch(() => undefined), script.audioAt * 1000));
+        timers.current.push(window.setTimeout(() => {
+          audio.currentTime = 0;
+          void audio.play().catch(() => undefined);
+        }, script.audioAt * 1000));
       }
       timers.current.push(
         window.setTimeout(() => {
+          music?.pause();
           setPlaying(false);
           setSettled(true);
         }, script.durationMs + 200),
@@ -83,6 +122,7 @@ export function LetterExperience({
         resting={!playing && !reduced && !settled}
         settled={settled && !playing && !reduced}
       />
+      <audio ref={musicRef} src="/song.mp3" preload="auto" />
       {data.audioUrl ? <audio ref={audioRef} src={data.audioUrl} preload="auto" /> : null}
       <div className="stage-actions">
         <button type="button" onClick={play}>
