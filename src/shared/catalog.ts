@@ -75,6 +75,12 @@ export function formatArs(amount: number): string {
   }).format(amount);
 }
 
+/** Etiqueta inicial en el cliente hasta que responde /api/config (vite inyecta PRICE_ARS del build). */
+export function clientFallbackPriceLabel(): string {
+  const raw = typeof __SANTA_PRICE_ARS__ !== "undefined" ? __SANTA_PRICE_ARS__ : undefined;
+  return formatArs(priceFromEnv(raw));
+}
+
 export function behaviorLine(behavior: string): string {
   if (behavior in BEHAVIORS) return BEHAVIORS[behavior as Behavior].line;
   return BEHAVIORS.bien.line;

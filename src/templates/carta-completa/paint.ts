@@ -3,7 +3,13 @@ import type { LetterData } from "./LetterStage";
 
 const W = 1080;
 const H = 1920;
-const PAGE = { x: 90, y: 140, w: 900, h: 1620 };
+const PAGE_PREVIEW = { x: 90, y: 140, w: 900, h: 1620 };
+const PAGE_VIDEO = { x: 0, y: 0, w: W, h: H };
+let PAGE = PAGE_PREVIEW;
+
+export type PaintMode = "preview" | "video";
+
+let pageBuffer: HTMLCanvasElement | null = null;
 
 function smooth(value: number) {
   const x = Math.min(1, Math.max(0, value));
@@ -39,22 +45,29 @@ export function paintFrame(
   data: LetterData,
   photos: ImageBitmap[],
   time: number,
+  mode: PaintMode = "preview",
 ) {
-  const sky = ctx.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, "#1a4632");
-  sky.addColorStop(1, "#08140f");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#e7c98a";
-  for (let i = 0; i < 36; i += 1) {
-    const px = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % W;
-    const py = Math.abs(Math.cos(i * 78.233) * 12345.6789) % 520;
-    ctx.globalAlpha = 0.35 + (i % 4) * 0.12;
-    ctx.beginPath();
-    ctx.arc(px, py, i % 5 === 0 ? 3 : 1.6, 0, Math.PI * 2);
-    ctx.fill();
+  PAGE = mode === "video" ? PAGE_VIDEO : PAGE_PREVIEW;
+  if (mode === "video") {
+    ctx.fillStyle = "#08140f";
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#1a4632");
+    sky.addColorStop(1, "#08140f");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#e7c98a";
+    for (let i = 0; i < 36; i += 1) {
+      const px = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % W;
+      const py = Math.abs(Math.cos(i * 78.233) * 12345.6789) % 520;
+      ctx.globalAlpha = 0.35 + (i % 4) * 0.12;
+      ctx.beginPath();
+      ctx.arc(px, py, i % 5 === 0 ? 3 : 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
 
   const timeline = letterTimeline(photos.length || 1);
   const coverTurn = smooth((time - timeline.coverTurn) / BEATS.turn);
@@ -62,30 +75,51 @@ export function paintFrame(
   const messageTurn = smooth((time - timeline.messageTurn) / BEATS.turn);
 
   drawSign(ctx, data);
-  if (messageTurn < 1) drawTurning(ctx, messageTurn, () => drawMessage(ctx, data, time));
-  if (yearTurn < 1) drawTurning(ctx, yearTurn, () => drawYear(ctx, data, time));
+  if (messageTurn < 1) drawPageTurn(ctx, messageTurn, (layer) => drawMessage(layer, data, time));
+  if (yearTurn < 1) drawPageTurn(ctx, yearTurn, (layer) => drawYear(layer, data, time));
   for (let index = photos.length - 1; index >= 0; index -= 1) {
     const progress = smooth((time - timeline.imageTurns[index]) / BEATS.turn);
     const shownAt = index === 0 ? BEATS.cover : timeline.imageTurns[index - 1] + BEATS.turn;
     const local = Math.min(1, Math.max(0, (time - shownAt) / BEATS.image));
     if (progress < 1) {
-      drawTurning(ctx, progress, () => drawPhoto(ctx, photos[index], 1.12 - local * 0.12));
+      drawPageTurn(ctx, progress, (layer) => drawPhoto(layer, photos[index], 1.12 - local * 0.12));
     }
   }
-  if (coverTurn < 1) drawTurning(ctx, coverTurn, () => drawCover(ctx, data));
+  if (coverTurn < 1) drawPageTurn(ctx, coverTurn, (layer) => drawCover(layer, data));
 }
 
-function drawTurning(ctx: CanvasRenderingContext2D, progress: number, paint: () => void) {
-  const width = PAGE.w * (1 - progress);
-  if (width < 8) return;
+function pageLayer() {
+  if (!pageBuffer) pageBuffer = document.createElement("canvas");
+  pageBuffer.width = PAGE.w;
+  pageBuffer.height = PAGE.h;
+  const layer = pageBuffer.getContext("2d", { alpha: true });
+  if (!layer) throw new Error("No se pudo preparar la página.");
+  return layer;
+}
+
+function drawPageTurn(ctx: CanvasRenderingContext2D, progress: number, paint: (layer: CanvasRenderingContext2D) => void) {
+  if (progress >= 1) return;
+  if (progress <= 0.001) {
+    paint(ctx);
+    return;
+  }
+  const layer = pageLayer();
+  layer.setTransform(1, 0, 0, 1, 0, 0);
+  layer.clearRect(0, 0, PAGE.w, PAGE.h);
+  layer.save();
+  layer.translate(-PAGE.x, -PAGE.y);
+  paint(layer);
+  layer.restore();
+
+  const scaleX = Math.max(0.004, Math.cos(progress * Math.PI));
+  const drawW = PAGE.w * scaleX;
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(PAGE.x, PAGE.y, width, PAGE.h);
-  ctx.clip();
-  paint();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(pageBuffer!, 0, 0, PAGE.w, PAGE.h, PAGE.x, PAGE.y, drawW, PAGE.h);
+  ctx.fillStyle = `rgba(8, 16, 12, ${0.22 + progress * 0.42})`;
+  ctx.fillRect(PAGE.x + Math.max(0, drawW - 10), PAGE.y, 14, PAGE.h);
   ctx.restore();
-  ctx.fillStyle = `rgba(8, 16, 12, ${0.18 + progress * 0.25})`;
-  ctx.fillRect(PAGE.x + width - 18, PAGE.y, 18, PAGE.h);
 }
 
 let coverArt: ImageBitmap | null = null;
@@ -115,7 +149,7 @@ function drawCover(ctx: CanvasRenderingContext2D, data: LetterData) {
   ctx.lineJoin = "round";
   ctx.font = "560 108px Fraunces, Georgia, serif";
   const title = "Feliz Navidad!";
-  const titleY = PAGE.y + 300;
+  const titleY = PAGE.y + PAGE.h * 0.19;
   ctx.lineWidth = 16;
   ctx.strokeStyle = "#7c1218";
   ctx.strokeText(title, center, titleY);
@@ -193,7 +227,7 @@ function drawFestive(ctx: CanvasRenderingContext2D, time: number, kicker: string
   ctx.fillText(kicker, center, textTop);
   ctx.fillStyle = "#fffaf0";
   ctx.font = "italic 560 54px Fraunces, Georgia, serif";
-  const lines = wrap(ctx, body, 700).slice(0, 8);
+  const lines = wrap(ctx, body, PAGE.w * 0.82).slice(0, 8);
   const size = lines.length > 5 ? 40 : 54;
   ctx.font = `italic 560 ${size}px Fraunces, Georgia, serif`;
   lines.forEach((line, index) => {

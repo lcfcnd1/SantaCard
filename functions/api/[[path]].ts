@@ -30,6 +30,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (method === "POST" && parts[0] === "webhooks" && parts[1] === "mercadopago") return webhook(context);
     if (method === "POST" && parts[0] === "magic") return magic(context);
     if (method === "GET" && parts[0] === "account") return account(context, url);
+    if (method === "POST" && parts[0] === "account") return accountByEmail(context);
     return json({ error: "No encontrado." }, 404);
   } catch (error) {
     console.error(error);
@@ -241,6 +242,33 @@ async function magic(context: EventContext<Env, string, unknown>) {
   return json({ ok: true });
 }
 
+type AccountOrderRow = { child_name: string; status: string; view_token: string; created_at: string };
+
+function presentAccountOrders(rows: AccountOrderRow[]) {
+  return rows.map((order) => ({
+    childName: order.child_name,
+    status: order.status,
+    createdAt: order.created_at,
+    viewPath: order.status === "paid" ? `/carta/${order.view_token}` : null,
+  }));
+}
+
+async function ordersForEmail(env: Env, email: string) {
+  const result = await env.DB.prepare(
+    "SELECT child_name, status, view_token, created_at FROM orders WHERE email = ? ORDER BY created_at DESC",
+  )
+    .bind(email)
+    .all<AccountOrderRow>();
+  return presentAccountOrders(result.results);
+}
+
+async function accountByEmail(context: EventContext<Env, string, unknown>) {
+  const body = (await context.request.json().catch(() => null)) as { email?: string } | null;
+  const email = cleanEmail(String(body?.email ?? ""));
+  if (!email) return json({ error: "El email no es válido." }, 400);
+  return json({ orders: await ordersForEmail(context.env, email) });
+}
+
 async function account(context: EventContext<Env, string, unknown>, url: URL) {
   const token = url.searchParams.get("token") ?? "";
   const link = await context.env.DB.prepare("SELECT email, expires_at FROM magic_links WHERE token = ?")
@@ -249,16 +277,5 @@ async function account(context: EventContext<Env, string, unknown>, url: URL) {
   if (!link || link.expires_at < new Date().toISOString()) {
     return json({ error: "El acceso venció o no existe. Pedí otro link." }, 401);
   }
-  const result = await context.env.DB.prepare(
-    "SELECT child_name, status, view_token, created_at FROM orders WHERE email = ? ORDER BY created_at DESC",
-  )
-    .bind(link.email)
-    .all<{ child_name: string; status: string; view_token: string; created_at: string }>();
-  const orders = result.results.map((order) => ({
-    childName: order.child_name,
-    status: order.status,
-    createdAt: order.created_at,
-    viewPath: order.status === "paid" ? `/carta/${order.view_token}` : null,
-  }));
-  return json({ orders });
+  return json({ orders: await ordersForEmail(context.env, link.email) });
 }

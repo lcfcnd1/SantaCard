@@ -1,7 +1,24 @@
+import { clientFallbackPriceLabel } from "../shared/catalog";
+
+export type SiteConfig = {
+  priceArs: number;
+  priceLabel: string;
+  templateName: string;
+};
+
 export async function readJson<T>(response: Response): Promise<T> {
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new Error(data.error || "No se pudo completar la operación.");
   return data;
+}
+
+export async function fetchSiteConfig(): Promise<SiteConfig> {
+  const response = await fetch("/api/config");
+  return readJson<SiteConfig>(response);
+}
+
+export function initialPriceLabel() {
+  return clientFallbackPriceLabel();
 }
 
 export type LetterPayload = {

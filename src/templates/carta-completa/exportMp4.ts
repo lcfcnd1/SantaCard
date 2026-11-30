@@ -63,7 +63,7 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
 
   for (let index = 0; index < frames; index += 1) {
     if (encoderError) throw encoderError;
-    paintFrame(ctx, data, photos, index / FPS);
+    paintFrame(ctx, data, photos, index / FPS, "video");
     const frame = new VideoFrame(canvas, {
       timestamp: Math.round((index * 1_000_000) / FPS),
       duration: Math.round(1_000_000 / FPS),

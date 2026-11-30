@@ -1,6 +1,6 @@
 import { formatArs, priceFromEnv, TEMPLATE } from "../../src/shared/catalog";
 import type { Env } from "../env";
-import { escapeHtml, siteUrl } from "./http";
+import { siteUrl } from "./http";
 import { sendEmail } from "./smtp";
 
 export type OrderRow = {
@@ -73,23 +73,7 @@ export async function markPaid(env: Env, request: Request, order: OrderRow, paym
   if ((result.meta.changes ?? 0) < 1) {
     return (await env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(order.id).first<OrderRow>()) ?? order;
   }
-  const paid = { ...order, status: "paid", paid_at: now, mp_payment_id: paymentId };
-  try {
-    await sendReadyEmail(env, request, paid);
-    await env.DB.prepare("UPDATE orders SET email_sent = 1 WHERE id = ?").bind(order.id).run();
-  } catch (error) {
-    console.error("No se pudo enviar el email de la carta", error);
-  }
-  return paid;
-}
-
-export async function sendReadyEmail(env: Env, request: Request, order: OrderRow) {
-  const link = `${siteUrl(env, request)}/carta/${order.view_token}`;
-  const hello = order.buyer_name ? `Hola ${escapeHtml(order.buyer_name)}.` : "Hola.";
-  const subject = "Tu carta de Papá Noel ya está lista";
-  const text = `${order.buyer_name ? `Hola ${order.buyer_name}.` : "Hola."}\n\nLa carta para ${order.child_name} ya se puede ver y descargar:\n${link}\n`;
-  const html = `<p>${hello}</p><p>La carta para <strong>${escapeHtml(order.child_name)}</strong> ya se puede ver y descargar.</p><p><a href="${link}">${link}</a></p>`;
-  await sendEmail(env, { to: order.email, subject, html, text });
+  return { ...order, status: "paid", paid_at: now, mp_payment_id: paymentId };
 }
 
 export async function sendMagicEmail(env: Env, request: Request, email: string, token: string) {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { priceFromEnv } from "./src/shared/catalog";
 import { applyTokens, tokenValues } from "./src/shared/tokens";
 
 function readDevVars(root: string) {
@@ -60,8 +61,14 @@ function santaDev(): Plugin {
   };
 }
 
+const root = process.cwd();
+const buildPriceArs = String(priceFromEnv(readDevVars(root).PRICE_ARS));
+
 export default defineConfig({
   plugins: [react(), santaDev()],
+  define: {
+    __SANTA_PRICE_ARS__: JSON.stringify(buildPriceArs),
+  },
   build: {
     rollupOptions: {
       input: {

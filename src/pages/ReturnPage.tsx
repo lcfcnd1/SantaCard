@@ -38,13 +38,13 @@ export function ReturnPage() {
       {!error && !result ? <p>Confirmando con Mercado Pago…</p> : null}
       {result?.status === "approved" && result.viewPath ? (
         <>
-          <p>Listo. La carta ya se puede ver y el link también salió por email.</p>
+          <p>Listo. Guardá este link: es la carta lista y podés volver cuando quieras desde Mis encargos con tu email.</p>
           <a className="button" href={result.viewPath}>Abrir la carta</a>
         </>
       ) : null}
       {result && result.status !== "approved" ? (
         <>
-          <p>El pago todavía no está acreditado ({result.status}). Cuando Mercado Pago lo confirme, el email trae el link.</p>
+          <p>El pago todavía no está acreditado ({result.status}). Cuando Mercado Pago lo confirme, volvé acá o entrá con tu email a Mis encargos.</p>
           {result.previewPath ? <a className="ghost button" href={result.previewPath}>Volver a la vista previa</a> : null}
         </>
       ) : null}

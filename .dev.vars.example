@@ -1,9 +1,10 @@
 # Copiá este archivo a .dev.vars para el entorno local.
+# `npm run api` usa --env-file .dev.vars (Wrangler no inyecta bien .dev.vars solo).
 # En Cloudflare Pages, los mismos nombres van como secretos o variables.
 # No subas .dev.vars al repositorio.
 
 # Precio de la única plantilla, en pesos, sin centavos.
-PRICE_ARS=15000
+PRICE_ARS=100
 
 # URL pública sin barra final. En local, la del sitio (Vite), no la del API.
 PUBLIC_SITE_URL=http://localhost:5173

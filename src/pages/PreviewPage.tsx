@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { LetterExperience } from "../templates/carta-completa/LetterExperience";
-import { readJson, type LetterPayload } from "../lib/client";
+import { fetchSiteConfig, readJson, type LetterPayload } from "../lib/client";
 
 export function PreviewPage() {
   const { token = "" } = useParams();
   const [letter, setLetter] = useState<LetterPayload | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [livePrice, setLivePrice] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = "Vista previa · Carta de Papá Noel";
+    fetchSiteConfig()
+      .then((config) => setLivePrice(config.priceLabel))
+      .catch(() => undefined);
     fetch(`/api/preview/${token}`)
       .then((response) => readJson<LetterPayload>(response))
       .then(setLetter)
@@ -39,16 +43,18 @@ export function PreviewPage() {
   }
   if (!letter) return <section className="sheet"><h1>Abriendo la vista previa…</h1></section>;
 
+  const priceLabel = livePrice ?? letter.priceLabel;
+
   return (
     <>
       <div className="page-intro">
         <h1>Vista previa</h1>
-        <p>Esta versión lleva marca de agua. El link para compartir llega cuando Mercado Pago acredita los {letter.priceLabel}.</p>
+        <p>Esta versión lleva marca de agua. Al acreditarse el pago de {priceLabel ?? "…"}, el link listo aparece en pantalla para que lo guardes.</p>
         {letter.status === "paid" ? (
-          <p className="note">Este encargo ya está pago. El link limpio llegó al email y también está en Mis encargos.</p>
+          <p className="note">Este encargo ya está pago. Abrí la carta desde el link guardado o desde Mis encargos con tu email.</p>
         ) : (
-          <button type="button" onClick={() => void pay()} disabled={busy}>
-            {busy ? "Yendo a Mercado Pago…" : `Pagar ${letter.priceLabel}`}
+          <button type="button" onClick={() => void pay()} disabled={busy || !priceLabel}>
+            {busy ? "Yendo a Mercado Pago…" : `Pagar ${priceLabel ?? "…"}`}
           </button>
         )}
         {error ? <p className="error">{error}</p> : null}

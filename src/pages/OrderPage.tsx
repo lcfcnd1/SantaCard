@@ -1,12 +1,12 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { BEHAVIORS, TEMPLATE, formatArs } from "../shared/catalog";
+import { BEHAVIORS, TEMPLATE } from "../shared/catalog";
 import { readOrderFields } from "../shared/validate";
-import { compressPhoto, readJson } from "../lib/client";
+import { compressPhoto, fetchSiteConfig, readJson } from "../lib/client";
 
 export function OrderPage() {
   const navigate = useNavigate();
-  const [price, setPrice] = useState(formatArs(15000));
+  const [price, setPrice] = useState<string | null>(null);
   const [mode, setMode] = useState<"texto" | "audio">("texto");
   const [audio, setAudio] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
@@ -17,8 +17,7 @@ export function OrderPage() {
 
   useEffect(() => {
     document.title = "Encargar la carta · Papá Noel";
-    fetch("/api/config")
-      .then((response) => readJson<{ priceLabel: string }>(response))
+    fetchSiteConfig()
       .then((data) => setPrice(data.priceLabel))
       .catch(() => setError("No llegamos al servidor. Si estás en local, tiene que estar corriendo el API."));
   }, []);
@@ -92,7 +91,9 @@ export function OrderPage() {
     <section className="sheet">
       <p className="kicker">{TEMPLATE.name}</p>
       <h1>Encargar la carta</h1>
-      <p className="help">Pago único de {price}. Antes de pagar vas a verla entera, con marca de agua.</p>
+      <p className="help">
+        Pago único de <strong>{price ?? "…"}</strong>. Antes de pagar vas a verla entera, con marca de agua.
+      </p>
       <form onSubmit={onSubmit}>
         <div className="honeypot" aria-hidden="true">
           <label>
@@ -101,7 +102,7 @@ export function OrderPage() {
           </label>
         </div>
         <label>
-          Email de quien encarga
+          Email (para volver a Mis encargos)
           <input name="email" type="email" required autoComplete="email" />
         </label>
         <label>
@@ -109,7 +110,7 @@ export function OrderPage() {
           <input name="buyerName" type="text" required autoComplete="name" />
         </label>
         <label>
-          Nombre del niño o la niña
+          Nombre de quien recibe la carta
           <input name="childName" type="text" required />
         </label>
         <fieldset className="choices">

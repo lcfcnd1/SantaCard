@@ -56,7 +56,7 @@ export function readOrderFields(fields: {
   const buyerName = cleanPersonName(fields.buyerName);
   if (!buyerName) return { ok: false, error: "Escribí tu nombre. Aparece en la tapa de la carta." };
   const childName = cleanPersonName(fields.childName);
-  if (!childName) return { ok: false, error: "Escribí el nombre del niño o la niña." };
+  if (!childName) return { ok: false, error: "Escribí el nombre de quien recibe la carta." };
   const behavior = parseBehavior(fields.behavior);
   if (!behavior) return { ok: false, error: "Elegí cómo se portó este año." };
   const messageText = cleanMessage(fields.messageText, fields.hasAudio);

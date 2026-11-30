@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "api": "wrangler pages dev public --port 8788 --ip 127.0.0.1 --persist-to .wrangler/state",
+    "start": "node scripts/start-dev.mjs",
+    "api": "wrangler pages dev dist --port 8788 --ip 127.0.0.1 --persist-to .wrangler/state --env-file .dev.vars",
     "db:migrate": "wrangler d1 execute santa-card --local --persist-to .wrangler/state --file=migrations/0001_init.sql",
     "build": "node scripts/make-og.mjs && vite build",
     "check": "tsc --noEmit",
