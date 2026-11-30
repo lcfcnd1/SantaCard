@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { letterTimeline } from "./shared/catalog";
+import { letterScript } from "./shared/catalog";
 import { LetterStage, type LetterData } from "./templates/carta-completa/LetterStage";
 import "./styles/letter.css";
 
@@ -18,6 +18,7 @@ const DEMO: LetterData = {
   audioUrl: null,
   watermark: false,
   folio: "2480",
+  orderId: "demo",
 };
 
 function LandingLetterDemo() {
@@ -28,7 +29,13 @@ function LandingLetterDemo() {
 
   useEffect(() => {
     if (reduced) return;
-    const timeline = letterTimeline(DEMO.photoUrls.length);
+    const timeline = letterScript({
+      orderId: DEMO.orderId,
+      photoCount: DEMO.photoUrls.length,
+      messageText: DEMO.messageText,
+      audioUrl: DEMO.audioUrl,
+      drawingUrl: DEMO.drawingUrl,
+    });
     let openTimer = 0;
     let pauseTimer = 0;
 

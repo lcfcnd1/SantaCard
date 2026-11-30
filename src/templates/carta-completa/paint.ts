@@ -1,4 +1,4 @@
-import { BEATS, behaviorLine, letterTimeline } from "../../shared/catalog";
+import { BEATS, behaviorLine, letterScript, type LetterPage } from "../../shared/catalog";
 import type { LetterData } from "./LetterStage";
 
 const W = 1080;
@@ -46,6 +46,7 @@ export function paintFrame(
   photos: ImageBitmap[],
   time: number,
   mode: PaintMode = "preview",
+  drawing: ImageBitmap | null = null,
 ) {
   PAGE = mode === "video" ? PAGE_VIDEO : PAGE_PREVIEW;
   if (mode === "video") {
@@ -69,23 +70,44 @@ export function paintFrame(
     ctx.globalAlpha = 1;
   }
 
-  const timeline = letterTimeline(photos.length || 1);
-  const coverTurn = smooth((time - timeline.coverTurn) / BEATS.turn);
-  const yearTurn = smooth((time - timeline.yearTurn) / BEATS.turn);
-  const messageTurn = smooth((time - timeline.messageTurn) / BEATS.turn);
-
-  drawSign(ctx, data);
-  if (messageTurn < 1) drawPageTurn(ctx, messageTurn, (layer) => drawMessage(layer, data, time));
-  if (yearTurn < 1) drawPageTurn(ctx, yearTurn, (layer) => drawYear(layer, data, time));
-  for (let index = photos.length - 1; index >= 0; index -= 1) {
-    const progress = smooth((time - timeline.imageTurns[index]) / BEATS.turn);
-    const shownAt = index === 0 ? BEATS.cover : timeline.imageTurns[index - 1] + BEATS.turn;
-    const local = Math.min(1, Math.max(0, (time - shownAt) / BEATS.image));
-    if (progress < 1) {
-      drawPageTurn(ctx, progress, (layer) => drawPhoto(layer, photos[index], 1.12 - local * 0.12));
+  const script = letterScript({
+    orderId: data.orderId,
+    photoCount: photos.length,
+    messageText: data.messageText,
+    audioUrl: data.audioUrl,
+    audioSeconds: data.audioSeconds,
+    drawingUrl: drawing ? data.drawingUrl || "drawing" : null,
+  });
+  for (let index = script.pages.length - 1; index >= 0; index -= 1) {
+    const page = script.pages[index];
+    const paint = (layer: CanvasRenderingContext2D) => paintPage(layer, page, data, photos, drawing, time);
+    if (page.turn == null) {
+      paint(ctx);
+      continue;
     }
+    const progress = smooth((time - page.turn) / BEATS.turn);
+    if (progress < 1) drawPageTurn(ctx, progress, paint);
   }
-  if (coverTurn < 1) drawPageTurn(ctx, coverTurn, (layer) => drawCover(layer, data));
+}
+
+function paintPage(
+  layer: CanvasRenderingContext2D,
+  page: LetterPage,
+  data: LetterData,
+  photos: ImageBitmap[],
+  drawing: ImageBitmap | null,
+  time: number,
+) {
+  if (page.kind === "cover") drawCover(layer, data);
+  else if (page.kind === "sign") drawSign(layer, data);
+  else if (page.kind === "year") drawYear(layer, data, time);
+  else if (page.kind === "message") drawMessage(layer, data, time);
+  else if (page.kind === "audio") drawAudio(layer, time);
+  else if (page.kind === "drawing" && drawing) drawDrawing(layer, drawing);
+  else if (page.kind === "photo") {
+    const shown = Math.min(1, Math.max(0, (time - page.at) / page.duration));
+    drawPhoto(layer, photos[page.photoIndex], 1.12 - shown * 0.12);
+  }
 }
 
 function pageLayer() {
@@ -190,8 +212,24 @@ function drawYear(ctx: CanvasRenderingContext2D, data: LetterData, time: number)
 }
 
 function drawMessage(ctx: CanvasRenderingContext2D, data: LetterData, time: number) {
-  const text = data.audioUrl ? "Escuchá lo que te dejaron en casa." : data.messageText;
-  drawFestive(ctx, time, "DE TU CASA", text);
+  drawFestive(ctx, time, "DE TU CASA", data.messageText);
+}
+
+function drawAudio(ctx: CanvasRenderingContext2D, time: number) {
+  drawFestive(ctx, time, "AUDIO", "Escuchá lo que te dejaron en casa.");
+}
+
+function drawDrawing(ctx: CanvasRenderingContext2D, drawing: ImageBitmap) {
+  ctx.save();
+  roundRect(ctx, PAGE.x, PAGE.y, PAGE.w, PAGE.h, 18);
+  ctx.clip();
+  ctx.fillStyle = "#f7f1e4";
+  ctx.fillRect(PAGE.x, PAGE.y, PAGE.w, PAGE.h);
+  const fit = Math.min(PAGE.w / drawing.width, PAGE.h / drawing.height);
+  const dw = drawing.width * fit;
+  const dh = drawing.height * fit;
+  ctx.drawImage(drawing, PAGE.x + (PAGE.w - dw) / 2, PAGE.y + (PAGE.h - dh) / 2, dw, dh);
+  ctx.restore();
 }
 
 function drawFestive(ctx: CanvasRenderingContext2D, time: number, kicker: string, body: string) {

@@ -38,53 +38,42 @@ a { color: inherit; }
 
 .skip:focus { top: 1rem; }
 
-.mast, .colophon, .hero, .included, .steps, .faq {
+.colophon, .hero, .included, .steps, .faq {
   width: min(1120px, calc(100% - 2.4rem));
   margin-inline: auto;
 }
 
-.mast {
+.dock {
+  position: fixed;
+  z-index: 40;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1.3rem 0 0.4rem;
-  gap: 1rem;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+  max-width: calc(100% - 1.5rem);
 }
 
-.mast-nav {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
+.dock-link, .dock-button {
+  min-height: 2.75rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
 }
 
-.brand, .mast-link {
+.dock-link {
+  display: inline-flex;
+  align-items: center;
   text-decoration: none;
-}
-
-.brand {
-  display: flex;
-  gap: 0.7rem;
-  align-items: center;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0.65rem 1rem;
   font-family: Fraunces, Georgia, serif;
-  letter-spacing: 0.01em;
+  box-shadow: inset 0 0 0 1.5px var(--gold), 0 12px 28px rgba(0, 0, 0, 0.32);
 }
 
-.brand-seal {
-  display: grid;
-  place-items: center;
-  width: 2.1rem;
-  height: 2.1rem;
-  border-radius: 50%;
-  background: var(--red);
-  color: var(--paper);
-  box-shadow: inset 0 0 0 1.5px var(--gold);
-  font-family: Fraunces, Georgia, serif;
-}
-
-.mast-link {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.1rem;
-  font-size: 0.95rem;
+.dock-button {
+  padding: 0.65rem 1.05rem;
 }
 
 .hero {
@@ -397,7 +386,7 @@ h1 {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.2rem 0 2rem;
+  padding: 1.2rem 0 calc(7.5rem + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   color: #ddcfb4;
 }
@@ -411,7 +400,6 @@ h1 {
 }
 
 @media (max-width: 520px) {
-  .mast-nav .mast-link { display: none; }
   .step-grid { grid-template-columns: 1fr; }
   .demo-stack { grid-template-columns: repeat(2, 1fr); }
   .colophon { flex-direction: column; }

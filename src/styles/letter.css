@@ -42,8 +42,16 @@
 
 .page { background: #f7f1e4; }
 .page-sign { z-index: 1; background: #143326; color: #f7f1e4; }
-.page-message { z-index: 2; }
-.page-year { z-index: 3; background: #10261c; }
+.page-drawing { z-index: 2; background: #f7f1e4; }
+.page-drawing img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #f7f1e4;
+}
+.page-audio { z-index: 3; }
+.page-message { z-index: 4; }
+.page-year { z-index: 5; background: #10261c; }
 .page-image { background: #10261c; }
 .cover {
   z-index: 40;
@@ -127,7 +135,8 @@
 .caption span { display: block; color: #e7c98a; margin-bottom: 0.35rem; }
 
 .page-year,
-.page-message {
+.page-message,
+.page-audio {
   background:
     radial-gradient(circle at 18% 14%, rgba(255, 255, 255, 0.2), transparent 26%),
     radial-gradient(circle at 80% 86%, rgba(12, 70, 40, 0.45), transparent 36%),
@@ -220,7 +229,9 @@
 .letter.is-playing .cover,
 .letter.is-playing .page-image,
 .letter.is-playing .page-year,
-.letter.is-playing .page-message {
+.letter.is-playing .page-message,
+.letter.is-playing .page-audio,
+.letter.is-playing .page-drawing {
   animation-name: page-turn;
   animation-duration: 0.72s;
   animation-timing-function: cubic-bezier(0.45, 0.05, 0.2, 1);
@@ -229,6 +240,8 @@
 .letter.is-playing .cover { animation-delay: var(--t-cover); animation-name: page-turn; }
 .letter.is-playing .page-year { animation-delay: var(--t-year); }
 .letter.is-playing .page-message { animation-delay: var(--t-message); }
+.letter.is-playing .page-audio { animation-delay: var(--t-audio); }
+.letter.is-playing .page-drawing { animation-delay: var(--t-drawing); }
 .letter.is-playing .page-image img {
   animation: ken 3.4s ease both;
 }
@@ -237,11 +250,15 @@
 .letter.is-settled .cover,
 .letter.is-settled .page-image,
 .letter.is-settled .page-year,
-.letter.is-settled .page-message { transform: rotateY(-180deg); }
+.letter.is-settled .page-message,
+.letter.is-settled .page-audio,
+.letter.is-settled .page-drawing { transform: rotateY(-180deg); }
 
 .letter.is-reduced .page-image,
 .letter.is-reduced .page-year,
 .letter.is-reduced .page-message,
+.letter.is-reduced .page-audio,
+.letter.is-reduced .page-drawing,
 .letter.is-reduced .page-sign { visibility: hidden; }
 .letter.is-reduced .cover { transform: none; }
 
@@ -281,7 +298,10 @@
   flex-wrap: wrap;
   gap: 0.6rem;
   justify-content: center;
+  justify-self: start;
   z-index: 6;
+  max-width: calc(100% - 9.5rem);
+  margin-left: 0.4rem;
   background: rgba(7, 20, 15, 0.9);
   border: 1px solid rgba(198, 161, 90, 0.35);
   border-radius: 999px;

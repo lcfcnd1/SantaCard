@@ -1,5 +1,5 @@
 import { Muxer, ArrayBufferTarget } from "mp4-muxer";
-import { letterTimeline } from "../../shared/catalog";
+import { letterScript } from "../../shared/catalog";
 import type { LetterData } from "./LetterStage";
 import { FRAME, loadCoverArt, loadPhoto, paintFrame } from "./paint";
 
@@ -22,9 +22,18 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("No se pudo preparar el cuadro.");
 
-  const timeline = letterTimeline(photos.length);
-  const duration = timeline.durationMs / 1000;
-  const audioSamples = data.audioUrl ? await decodeMessage(data.audioUrl, timeline.messageAt, duration) : null;
+  const decoded = data.audioUrl ? await decodeAudio(data.audioUrl) : null;
+  const drawing = data.drawingUrl ? await loadPhoto(data.drawingUrl).catch(() => null) : null;
+  const script = letterScript({
+    orderId: data.orderId,
+    photoCount: photos.length,
+    messageText: data.messageText,
+    audioUrl: decoded ? data.audioUrl : null,
+    audioSeconds: decoded?.duration,
+    drawingUrl: drawing ? data.drawingUrl : null,
+  });
+  const duration = script.durationMs / 1000;
+  const audioSamples = decoded && script.audioAt != null ? mixMono(decoded, 48_000, script.audioAt, duration) : null;
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
@@ -63,7 +72,12 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
 
   for (let index = 0; index < frames; index += 1) {
     if (encoderError) throw encoderError;
-    paintFrame(ctx, data, photos, index / FPS, "video");
+    paintFrame(ctx, {
+      ...data,
+      audioUrl: decoded ? data.audioUrl : null,
+      audioSeconds: decoded?.duration,
+      drawingUrl: drawing ? data.drawingUrl : null,
+    }, photos, index / FPS, "video", drawing);
     const frame = new VideoFrame(canvas, {
       timestamp: Math.round((index * 1_000_000) / FPS),
       duration: Math.round(1_000_000 / FPS),
@@ -96,6 +110,7 @@ export async function exportLetterVideo(data: LetterData, onProgress: (value: nu
 
   muxer.finalize();
   photos.forEach((item) => item.close());
+  drawing?.close();
   onProgress(1);
   const blob = new Blob([target.buffer], { type: "video/mp4" });
   const url = URL.createObjectURL(blob);
@@ -153,13 +168,13 @@ async function createAudioEncoder(muxer: Muxer<ArrayBufferTarget>, wanted: boole
   }
 }
 
-async function decodeMessage(url: string, startSec: number, duration: number) {
+async function decodeAudio(url: string) {
   try {
     const bytes = await fetch(url).then((response) => response.arrayBuffer());
     const context = new AudioContext();
     const decoded = await context.decodeAudioData(bytes.slice(0));
     await context.close();
-    return mixMono(decoded, 48_000, startSec, duration);
+    return decoded;
   } catch {
     return null;
   }

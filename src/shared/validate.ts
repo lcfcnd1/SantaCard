@@ -30,9 +30,9 @@ export function parseBehavior(raw: string): Behavior | null {
   return null;
 }
 
-export function cleanMessage(raw: string, hasAudio: boolean): string | null {
+export function cleanMessage(raw: string, includeMessage: boolean): string | null {
+  if (!includeMessage) return "";
   const message = raw.trim().replace(/\r\n/g, "\n");
-  if (hasAudio) return message.length > 400 ? null : "";
   if (message.length < 8 || message.length > 400) return null;
   return message;
 }
@@ -43,7 +43,11 @@ export function readOrderFields(fields: {
   childName: string;
   behavior: string;
   messageText: string;
+  includeMessage: boolean;
+  includeAudio: boolean;
   hasAudio: boolean;
+  includeDrawing: boolean;
+  hasDrawing: boolean;
   consent: boolean;
   honeypot: string;
 }): { ok: true; value: OrderInput } | { ok: false; error: string } {
@@ -59,17 +63,18 @@ export function readOrderFields(fields: {
   if (!childName) return { ok: false, error: "Escribí el nombre de quien recibe la carta." };
   const behavior = parseBehavior(fields.behavior);
   if (!behavior) return { ok: false, error: "Elegí cómo se portó este año." };
-  const messageText = cleanMessage(fields.messageText, fields.hasAudio);
+  if (fields.includeAudio && !fields.hasAudio) {
+    return { ok: false, error: "Grabá el audio para sumar esa página, o destildala." };
+  }
+  if (fields.includeDrawing && !fields.hasDrawing) {
+    return { ok: false, error: "Hacé un trazo en el dibujo para sumar esa página, o destildala." };
+  }
+  const messageText = cleanMessage(fields.messageText, fields.includeMessage);
   if (messageText === null) {
-    return {
-      ok: false,
-      error: fields.hasAudio
-        ? "El mensaje escrito es demasiado largo."
-        : "El mensaje necesita entre 8 y 400 caracteres, o grabá un audio.",
-    };
+    return { ok: false, error: "El mensaje escrito necesita entre 8 y 400 caracteres, o destildá esa página." };
   }
   return {
     ok: true,
-    value: { email, buyerName, childName, behavior, messageText, hasAudio: fields.hasAudio },
+    value: { email, buyerName, childName, behavior, messageText, hasAudio: fields.includeAudio && fields.hasAudio },
   };
 }

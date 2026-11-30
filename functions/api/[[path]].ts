@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { TEMPLATE } from "../../src/shared/catalog";
 import { cleanEmail, readOrderFields } from "../../src/shared/validate";
 import type { Env } from "../env";
 import { json, randomToken, siteUrl } from "../lib/http";
@@ -50,15 +51,24 @@ function config(env: Env) {
 
 async function createOrder(context: EventContext<Env, string, unknown>) {
   const form = await context.request.formData();
-  const audio = form.get("audio");
+  const includeMessage = ["true", "on", "1"].includes(String(form.get("includeMessage") ?? ""));
+  const includeAudio = ["true", "on", "1"].includes(String(form.get("includeAudio") ?? ""));
+  const includeDrawing = ["true", "on", "1"].includes(String(form.get("includeDrawing") ?? ""));
+  const audio = includeAudio ? form.get("audio") : null;
+  const drawing = includeDrawing ? form.get("drawing") : null;
   const hasAudio = audio instanceof File && audio.size > 0;
+  const hasDrawing = drawing instanceof File && drawing.size > 0;
   const parsed = readOrderFields({
     email: String(form.get("email") ?? ""),
     buyerName: String(form.get("buyerName") ?? ""),
     childName: String(form.get("childName") ?? ""),
     behavior: String(form.get("behavior") ?? ""),
-    messageText: String(form.get("messageText") ?? ""),
+    messageText: includeMessage ? String(form.get("messageText") ?? "") : "",
+    includeMessage,
+    includeAudio,
     hasAudio,
+    includeDrawing,
+    hasDrawing,
     consent: ["true", "on", "1"].includes(String(form.get("consent") ?? "")),
     honeypot: String(form.get("company") ?? ""),
   });
@@ -80,6 +90,10 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
       return json({ error: "El audio tiene un formato que no podemos guardar." }, 400);
     }
   }
+  if (hasDrawing && drawing instanceof File) {
+    if (drawing.size > 2_000_000) return json({ error: "El dibujo es demasiado pesado." }, 400);
+    if (drawing.type !== "image/png") return json({ error: "El dibujo tiene que ser PNG." }, 400);
+  }
 
   const id = crypto.randomUUID();
   const previewToken = randomToken();
@@ -94,9 +108,20 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
     });
   }
   const audioKey = hasAudio && audio instanceof File ? `audio-${id}` : null;
+  let audioSeconds = 0;
   if (audioKey && audio instanceof File) {
+    const rawSeconds = Number(form.get("audioSeconds"));
+    audioSeconds = Number.isFinite(rawSeconds)
+      ? Math.min(TEMPLATE.maxAudioSeconds, Math.max(0.1, rawSeconds))
+      : TEMPLATE.maxAudioSeconds;
     await context.env.MEDIA.put(audioKey, await audio.arrayBuffer(), {
       httpMetadata: { contentType: audio.type || "audio/webm" },
+    });
+  }
+  const drawingKey = hasDrawing && drawing instanceof File ? `drawing-${id}.png` : null;
+  if (drawingKey && drawing instanceof File) {
+    await context.env.MEDIA.put(drawingKey, await drawing.arrayBuffer(), {
+      httpMetadata: { contentType: "image/png" },
     });
   }
 
@@ -104,8 +129,8 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
   await context.env.DB.prepare(
     `INSERT INTO orders (
       id, email, buyer_name, child_name, behavior, wishes_json, message_text,
-      photo_key, photos_json, audio_key, status, preview_token, view_token, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+      photo_key, photos_json, audio_key, audio_seconds, drawing_key, status, preview_token, view_token, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
   )
     .bind(
       id,
@@ -118,6 +143,8 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
       photoKeys[0],
       JSON.stringify(photoKeys),
       audioKey,
+      audioKey ? audioSeconds : null,
+      drawingKey,
       previewToken,
       viewToken,
       new Date().toISOString(),
@@ -144,9 +171,9 @@ async function view(context: EventContext<Env, string, unknown>, token: string) 
 async function media(context: EventContext<Env, string, unknown>, key: string, url: URL) {
   const token = url.searchParams.get("token") ?? "";
   const order = await context.env.DB.prepare(
-    "SELECT * FROM orders WHERE photo_key = ? OR audio_key = ? OR instr(ifnull(photos_json, ''), ?) > 0",
+    "SELECT * FROM orders WHERE photo_key = ? OR audio_key = ? OR drawing_key = ? OR instr(ifnull(photos_json, ''), ?) > 0",
   )
-    .bind(key, key, key)
+    .bind(key, key, key, key)
     .first<OrderRow>();
   if (!order) return json({ error: "No encontrado." }, 404);
   const allowed = order.preview_token === token || (order.view_token === token && order.status === "paid");

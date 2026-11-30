@@ -28,6 +28,9 @@ export type LetterPayload = {
   photoUrls: string[];
   buyerName: string;
   audioUrl: string | null;
+  audioSeconds?: number;
+  drawingUrl?: string | null;
+  orderId?: string;
   watermark: boolean;
   folio: string;
   status: string;

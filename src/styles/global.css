@@ -17,6 +17,7 @@
 body {
   margin: 0;
   min-height: 100vh;
+  padding: 1.15rem 0 calc(7.5rem + env(safe-area-inset-bottom));
   color: var(--cream);
   background:
     radial-gradient(900px 480px at 0% -10%, rgba(198, 161, 90, 0.14), transparent 55%),
@@ -28,19 +29,37 @@ a { color: inherit; }
 
 button, input, textarea { font: inherit; }
 
-.topbar, .sheet, .narrow {
+.sheet, .narrow {
   width: min(760px, calc(100% - 2rem));
   margin-inline: auto;
 }
 
-.topbar {
+.dock {
+  position: fixed;
+  z-index: 40;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1.2rem 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+  max-width: calc(100% - 1.5rem);
 }
 
-.topbar a { text-decoration: none; font-family: Fraunces, Georgia, serif; }
+.dock-link, .dock-button {
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
+}
+
+.dock-link {
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 999px;
+  font-family: Fraunces, Georgia, serif;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 1.5px var(--gold), 0 12px 28px rgba(0, 0, 0, 0.32);
+}
 
 .sheet {
   background: var(--paper);
@@ -101,6 +120,48 @@ textarea { min-height: 7rem; resize: vertical; }
 .mode label { flex: 1; }
 
 .row-actions, .audio-box { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+
+.sketch {
+  display: grid;
+  gap: 0.55rem;
+  background: #fffaf1;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.65rem;
+}
+.sketch canvas {
+  display: block;
+  width: min(100%, calc(70vh * 189 / 344));
+  aspect-ratio: 189 / 344;
+  margin-inline: auto;
+  background: #fff;
+  border-radius: 0.45rem;
+  border: 1px solid var(--line);
+  touch-action: none;
+  cursor: crosshair;
+}
+.sketch-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+}
+.sketch-tools label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.sketch-tools input[type="range"] { width: min(9rem, 42vw); accent-color: var(--red); }
+.sketch-tools input[type="color"] {
+  width: 2.6rem;
+  height: 2.6rem;
+  padding: 0.15rem;
+  border-radius: 0.45rem;
+  background: #fff;
+}
 
 button, .button {
   appearance: none;

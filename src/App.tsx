@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { AccountPage } from "./pages/AccountPage";
 import { LetterPage } from "./pages/LetterPage";
 import { OrderPage } from "./pages/OrderPage";
@@ -9,10 +9,6 @@ import { ReturnPage } from "./pages/ReturnPage";
 export function App() {
   return (
     <>
-      <header className="topbar">
-        <a href="/">Carta de Papá Noel</a>
-        <Link to="/cuenta">Mis encargos</Link>
-      </header>
       <Routes>
         <Route path="/encargar" element={<OrderPage />} />
         <Route path="/vista-previa/:token" element={<PreviewPage />} />
@@ -21,7 +17,21 @@ export function App() {
         <Route path="/pago/retorno" element={<ReturnPage />} />
         <Route path="*" element={<Missing />} />
       </Routes>
+      <Dock />
     </>
+  );
+}
+
+function Dock() {
+  const { pathname } = useLocation();
+  const onAccount = pathname === "/cuenta" || pathname.startsWith("/cuenta/");
+  const onOrder = pathname === "/encargar" || pathname.startsWith("/encargar/");
+  return (
+    <nav className="dock" aria-label="Acciones">
+      <a className="dock-link" href="/">Inicio</a>
+      {onAccount ? null : <a className="dock-link" href="/cuenta">Mis encargos</a>}
+      {onOrder ? null : <a className="button dock-button" href="/encargar">Encargar</a>}
+    </nav>
   );
 }
 

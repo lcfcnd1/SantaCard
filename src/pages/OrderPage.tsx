@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { BEHAVIORS, TEMPLATE } from "../shared/catalog";
 import { readOrderFields } from "../shared/validate";
@@ -7,7 +7,10 @@ import { compressPhoto, fetchSiteConfig, readJson } from "../lib/client";
 export function OrderPage() {
   const navigate = useNavigate();
   const [price, setPrice] = useState<string | null>(null);
-  const [mode, setMode] = useState<"texto" | "audio">("texto");
+  const [includeMessage, setIncludeMessage] = useState(false);
+  const [includeAudio, setIncludeAudio] = useState(false);
+  const [includeDrawing, setIncludeDrawing] = useState(false);
+  const drawingRef = useRef<DrawingPadHandle>(null);
   const [audio, setAudio] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
@@ -47,8 +50,12 @@ export function OrderPage() {
       buyerName: String(form.get("buyerName") ?? ""),
       childName: String(form.get("childName") ?? ""),
       behavior: String(form.get("behavior") ?? ""),
-      messageText: mode === "texto" ? String(form.get("message") ?? "") : "",
-      hasAudio: mode === "audio",
+      messageText: includeMessage ? String(form.get("message") ?? "") : "",
+      includeMessage,
+      includeAudio,
+      hasAudio: includeAudio && Boolean(audio),
+      includeDrawing,
+      hasDrawing: includeDrawing && (drawingRef.current?.hasInk() ?? false),
       consent: form.get("consent") === "on",
       honeypot: String(form.get("company") ?? ""),
     });
@@ -60,10 +67,6 @@ export function OrderPage() {
       setError("Elegí entre 1 y 5 fotos. Cada una es una página.");
       return;
     }
-    if (mode === "audio" && !audio) {
-      setError("Grabá el audio o pasá a un mensaje escrito.");
-      return;
-    }
     setBusy(true);
     try {
       const body = new FormData();
@@ -71,13 +74,24 @@ export function OrderPage() {
       body.set("buyerName", parsed.value.buyerName);
       body.set("childName", parsed.value.childName);
       body.set("behavior", parsed.value.behavior);
+      body.set("includeMessage", parsed.value.messageText ? "true" : "false");
       body.set("messageText", parsed.value.messageText);
+      body.set("includeAudio", parsed.value.hasAudio ? "true" : "false");
+      body.set("includeDrawing", includeDrawing ? "true" : "false");
       body.set("consent", "true");
       body.set("company", String(form.get("company") ?? ""));
       for (const photo of photos) {
         body.append("photos", await compressPhoto(photo), "foto.jpg");
       }
-      if (mode === "audio" && audio) body.set("audio", audio, "mensaje.webm");
+      if (parsed.value.hasAudio && audio) {
+        body.set("audio", audio, "mensaje.webm");
+        body.set("audioSeconds", String(await blobDuration(audio)));
+      }
+      if (includeDrawing) {
+        const drawing = await drawingRef.current?.exportPng();
+        if (!drawing) throw new Error("No se pudo guardar el dibujo.");
+        body.set("drawing", drawing, "dibujo.png");
+      }
       const response = await fetch("/api/orders", { method: "POST", body });
       const data = await readJson<{ previewPath: string }>(response);
       navigate(data.previewPath);
@@ -141,23 +155,23 @@ export function OrderPage() {
           </div>
         ) : null}
         <fieldset>
-          <legend>Mensaje de casa</legend>
-          <div className="mode">
-            <label>
-              <input type="radio" name="mode" checked={mode === "texto"} onChange={() => setMode("texto")} />
-              Escrito
-            </label>
-            <label>
-              <input type="radio" name="mode" checked={mode === "audio"} onChange={() => setMode("audio")} />
-              Audio
-            </label>
-          </div>
-          {mode === "texto" ? (
+          <legend>Personalización</legend>
+          <p className="note">Cada una que marques suma su página y su tiempo a la carta.</p>
+          <label className="consent">
+            <input type="checkbox" checked={includeMessage} onChange={(event) => setIncludeMessage(event.target.checked)} />
+            <span>Mensaje escrito</span>
+          </label>
+          {includeMessage ? (
             <label>
               Mensaje
               <textarea name="message" minLength={8} maxLength={400} required placeholder="Algo que solo en casa van a entender." />
             </label>
-          ) : (
+          ) : null}
+          <label className="consent">
+            <input type="checkbox" checked={includeAudio} onChange={(event) => setIncludeAudio(event.target.checked)} />
+            <span>Audio</span>
+          </label>
+          {includeAudio ? (
             <Recorder
               audioUrl={audioUrl}
               onBlob={(blob) => {
@@ -166,7 +180,12 @@ export function OrderPage() {
                 setAudioUrl(URL.createObjectURL(blob));
               }}
             />
-          )}
+          ) : null}
+          <label className="consent">
+            <input type="checkbox" checked={includeDrawing} onChange={(event) => setIncludeDrawing(event.target.checked)} />
+            <span>Dibujo</span>
+          </label>
+          {includeDrawing ? <DrawingPad ref={drawingRef} /> : null}
         </fieldset>
         <label className="consent">
           <input name="consent" type="checkbox" required />
@@ -177,6 +196,159 @@ export function OrderPage() {
       </form>
     </section>
   );
+}
+
+type DrawingPadHandle = {
+  hasInk: () => boolean;
+  exportPng: () => Promise<Blob>;
+};
+
+const DrawingPad = forwardRef<DrawingPadHandle>(function DrawingPad(_props, ref) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const ink = useRef(false);
+  const active = useRef(false);
+  const [stroke, setStroke] = useState(8);
+  const [color, setColor] = useState("#8f2d2a");
+  const strokeRef = useRef(stroke);
+  const colorRef = useRef(color);
+  strokeRef.current = stroke;
+  colorRef.current = color;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const fit = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
+      const nextW = Math.round(rect.width * 2);
+      const nextH = Math.round(rect.height * 2);
+      if (canvas.width === nextW && canvas.height === nextH) return;
+      const snapshot = document.createElement("canvas");
+      snapshot.width = canvas.width;
+      snapshot.height = canvas.height;
+      snapshot.getContext("2d")?.drawImage(canvas, 0, 0);
+      canvas.width = nextW;
+      canvas.height = nextH;
+      canvas.getContext("2d")?.drawImage(snapshot, 0, 0, nextW, nextH);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(canvas);
+    const blockScroll = (event: TouchEvent) => event.preventDefault();
+    canvas.addEventListener("touchmove", blockScroll, { passive: false });
+    return () => {
+      observer.disconnect();
+      canvas.removeEventListener("touchmove", blockScroll);
+    };
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    hasInk: () => ink.current,
+    exportPng: () => new Promise((resolve, reject) => {
+      const canvas = canvasRef.current;
+      if (!canvas) {
+        reject(new Error("No se pudo guardar el dibujo."));
+        return;
+      }
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("No se pudo guardar el dibujo."));
+      }, "image/png");
+    }),
+  }));
+
+  function point(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const canvas = event.currentTarget;
+    const rect = canvas.getBoundingClientRect();
+    const scale = canvas.width / rect.width;
+    return {
+      x: (event.clientX - rect.left) * scale,
+      y: (event.clientY - rect.top) * scale,
+      width: strokeRef.current * scale,
+    };
+  }
+
+  function down(event: ReactPointerEvent<HTMLCanvasElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const ctx = event.currentTarget.getContext("2d");
+    if (!ctx) return;
+    const at = point(event);
+    ctx.strokeStyle = colorRef.current;
+    ctx.lineWidth = at.width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(at.x, at.y);
+    ctx.lineTo(at.x + 0.01, at.y);
+    ctx.stroke();
+    active.current = true;
+    ink.current = true;
+  }
+
+  function move(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (!active.current) return;
+    event.preventDefault();
+    const ctx = event.currentTarget.getContext("2d");
+    if (!ctx) return;
+    const at = point(event);
+    ctx.strokeStyle = colorRef.current;
+    ctx.lineWidth = at.width;
+    ctx.lineTo(at.x, at.y);
+    ctx.stroke();
+  }
+
+  function up(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (!active.current) return;
+    active.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  return (
+    <div className="sketch">
+      <canvas
+        ref={canvasRef}
+        width={756}
+        height={1376}
+        aria-label="Dibujo para la carta"
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+      />
+      <div className="sketch-tools">
+        <label>
+          Grosor
+          <input type="range" min={2} max={28} value={stroke} onChange={(event) => setStroke(Number(event.target.value))} />
+        </label>
+        <label>
+          Color
+          <input type="color" value={color} onChange={(event) => setColor(event.target.value)} aria-label="Color del trazo" />
+        </label>
+      </div>
+    </div>
+  );
+});
+
+function blobDuration(blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  return new Promise<number>((resolve, reject) => {
+    const audio = new Audio();
+    audio.preload = "metadata";
+    audio.onloadedmetadata = () => {
+      const seconds = audio.duration;
+      URL.revokeObjectURL(url);
+      if (!Number.isFinite(seconds) || seconds <= 0) reject(new Error("No se pudo leer la duración del audio."));
+      else resolve(Math.min(TEMPLATE.maxAudioSeconds, seconds));
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("No se pudo leer la duración del audio."));
+    };
+    audio.src = url;
+  });
 }
 
 function Recorder({ audioUrl, onBlob }: { audioUrl: string; onBlob: (blob: Blob) => void }) {

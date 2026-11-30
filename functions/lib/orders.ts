@@ -14,6 +14,8 @@ export type OrderRow = {
   photo_key: string;
   photos_json: string | null;
   audio_key: string | null;
+  audio_seconds: number | null;
+  drawing_key: string | null;
   status: string;
   preview_token: string;
   view_token: string;
@@ -30,13 +32,16 @@ export function present(order: OrderRow, token: string, watermark: boolean, pric
     childName: order.child_name,
     buyerName: order.buyer_name,
     behavior: order.behavior,
-    messageText: order.message_text,
+    messageText: order.message_text.trim(),
     photoUrls: keys.map((key) => `/api/media/${encodeURIComponent(key)}?token=${token}`),
     audioUrl: order.audio_key ? `/api/media/${encodeURIComponent(order.audio_key)}?token=${token}` : null,
+    audioSeconds: order.audio_key ? Number(order.audio_seconds ?? 0) : 0,
+    drawingUrl: order.drawing_key ? `/api/media/${encodeURIComponent(order.drawing_key)}?token=${token}` : null,
     watermark,
     folio: order.view_token.slice(-4).toUpperCase(),
     status: order.status,
     priceLabel,
+    orderId: order.id,
   };
 }
 

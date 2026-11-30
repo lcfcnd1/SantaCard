@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { letterTimeline } from "../../shared/catalog";
+import { letterScript } from "../../shared/catalog";
 import { exportLetterVideo } from "./exportMp4";
 import { LetterStage, type LetterData } from "./LetterStage";
 
@@ -26,8 +26,18 @@ export function LetterExperience({
     timers.current = [];
   }
 
+  const audioSeconds = useAudioSeconds(data.audioUrl, data.audioSeconds);
+  const staged: LetterData = { ...data, audioSeconds };
+  const script = letterScript({
+    orderId: staged.orderId,
+    photoCount: staged.photoUrls.length,
+    messageText: staged.messageText,
+    audioUrl: staged.audioUrl,
+    audioSeconds: staged.audioSeconds,
+    drawingUrl: staged.drawingUrl,
+  });
+
   function play() {
-    const timeline = letterTimeline(Math.max(1, data.photoUrls.length));
     clearTimers();
     const audio = audioRef.current;
     if (audio) {
@@ -39,14 +49,14 @@ export function LetterExperience({
     setRun((value) => value + 1);
     requestAnimationFrame(() => {
       setPlaying(true);
-      if (audio && !reduced) {
-        timers.current.push(window.setTimeout(() => void audio.play().catch(() => undefined), timeline.messageAt * 1000));
+      if (audio && script.audioAt != null && !reduced) {
+        timers.current.push(window.setTimeout(() => void audio.play().catch(() => undefined), script.audioAt * 1000));
       }
       timers.current.push(
         window.setTimeout(() => {
           setPlaying(false);
           setSettled(true);
-        }, timeline.durationMs + 200),
+        }, script.durationMs + 200),
       );
     });
   }
@@ -55,7 +65,7 @@ export function LetterExperience({
     setError("");
     setProgress(0);
     try {
-      await exportLetterVideo(data, setProgress);
+      await exportLetterVideo(staged, setProgress);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo armar el video.");
     } finally {
@@ -67,7 +77,7 @@ export function LetterExperience({
     <div className="stage-wrap">
       <LetterStage
         key={run}
-        data={data}
+        data={staged}
         playing={playing && !reduced}
         reduced={reduced}
         resting={!playing && !reduced && !settled}
@@ -95,9 +105,35 @@ export function LetterExperience({
         </div>
       ) : null}
       {error ? <p className="error">{error}</p> : null}
-      <p className="note">Dura {Math.round(letterTimeline(Math.max(1, data.photoUrls.length)).durationMs / 1000)} segundos. {allowDownload ? "El video se arma en este dispositivo y no se sube a ningún lado." : "La marca de agua sale cuando el pago está aprobado."}</p>
+      <p className="note">Dura {Math.round(script.durationMs / 1000)} segundos. {allowDownload ? "El video se arma en este dispositivo y no se sube a ningún lado." : "La marca de agua sale cuando el pago está aprobado."}</p>
     </div>
   );
+}
+
+function useAudioSeconds(url: string | null, stored?: number) {
+  const [seconds, setSeconds] = useState(stored && stored > 0 ? stored : 0);
+  useEffect(() => {
+    if (stored && stored > 0) {
+      setSeconds(stored);
+      return;
+    }
+    if (!url) {
+      setSeconds(0);
+      return;
+    }
+    const audio = new Audio();
+    audio.preload = "metadata";
+    const apply = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) setSeconds(audio.duration);
+    };
+    audio.addEventListener("loadedmetadata", apply);
+    audio.src = url;
+    return () => {
+      audio.removeEventListener("loadedmetadata", apply);
+      audio.src = "";
+    };
+  }, [url, stored]);
+  return seconds;
 }
 
 function useReducedMotion() {
