@@ -21,3 +21,14 @@ GMAIL_APP_PASSWORD=
 
 # Código de Google Search Console (solo el valor de content, sin la etiqueta).
 GSC_VERIFICATION=
+
+# Cupos internos, por debajo del plan gratis de Cloudflare. Si se alcanzan,
+# la app deja de guardar encargos nuevos en vez de seguir. Vacío = el valor de abajo.
+# QUOTA_DAILY_REQUESTS=20000
+# QUOTA_MONTHLY_R2_CLASS_A=800000
+# QUOTA_MONTHLY_R2_CLASS_B=8000000
+# QUOTA_R2_BYTES=8000000000
+# QUOTA_PREVIEW_TTL_HOURS=72
+# QUOTA_ORDER_RATE_PER_MIN=6
+# QUOTA_MEDIA_RATE_PER_MIN=90
+# QUOTA_ORDER_BYTES=12000000

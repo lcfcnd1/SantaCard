@@ -3,6 +3,7 @@ import { TEMPLATE } from "../../src/shared/catalog";
 import { cleanEmail, readOrderFields } from "../../src/shared/validate";
 import type { Env } from "../env";
 import { json, randomToken, siteUrl } from "../lib/http";
+import { QuotaError, assertCanRead, assertCanStore, recordRead, recordStore, sweepUnpaid } from "../lib/quota";
 import { createPreference, fetchPayment, paymentMatches, verifyWebhookSignature } from "../lib/mercadopago";
 import {
   findByPreview,
@@ -22,19 +23,22 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   const method = context.request.method;
   try {
     if (method === "GET" && parts[0] === "config") return config(context.env);
-    if (method === "POST" && parts[0] === "orders" && parts.length === 1) return createOrder(context);
-    if (method === "GET" && parts[0] === "preview" && parts[1]) return preview(context, parts[1]);
-    if (method === "GET" && parts[0] === "view" && parts[1]) return view(context, parts[1]);
-    if (method === "GET" && parts[0] === "media" && parts[1]) return media(context, parts[1], url);
-    if (method === "POST" && parts[0] === "checkout") return checkout(context);
-    if (method === "POST" && parts[0] === "payments" && parts[1] === "sync") return syncPayment(context);
-    if (method === "POST" && parts[0] === "webhooks" && parts[1] === "mercadopago") return webhook(context);
-    if (method === "POST" && parts[0] === "magic") return magic(context);
-    if (method === "GET" && parts[0] === "account") return account(context, url);
-    if (method === "POST" && parts[0] === "account") return accountByEmail(context);
+    if (method === "POST" && parts[0] === "orders" && parts.length === 1) return await createOrder(context);
+    if (method === "GET" && parts[0] === "preview" && parts[1]) return await preview(context, parts[1]);
+    if (method === "GET" && parts[0] === "view" && parts[1]) return await view(context, parts[1]);
+    if (method === "GET" && parts[0] === "media" && parts[1]) return await media(context, parts[1], url);
+    if (method === "POST" && parts[0] === "checkout") return await checkout(context);
+    if (method === "POST" && parts[0] === "payments" && parts[1] === "sync") return await syncPayment(context);
+    if (method === "POST" && parts[0] === "webhooks" && parts[1] === "mercadopago") return await webhook(context);
+    if (method === "POST" && parts[0] === "magic") return await magic(context);
+    if (method === "GET" && parts[0] === "account") return await account(context, url);
+    if (method === "POST" && parts[0] === "account") return await accountByEmail(context);
     return json({ error: "No encontrado." }, 404);
   } catch (error) {
     console.error(error);
+    if (error instanceof QuotaError || (error instanceof Error && error.name === "QuotaError")) {
+      return json({ error: error.message }, 429);
+    }
     const message = error instanceof Error ? error.message : "Error interno.";
     const status = message.startsWith("Mercado Pago") ? 502 : 500;
     return json({ error: message }, status);
@@ -95,6 +99,14 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
     if (drawing.type !== "image/png") return json({ error: "El dibujo tiene que ser PNG." }, 400);
   }
 
+  const incomingBytes =
+    photos.reduce((sum, photo) => sum + photo.size, 0) +
+    (hasAudio && audio instanceof File ? audio.size : 0) +
+    (hasDrawing && drawing instanceof File ? drawing.size : 0);
+  const classA = photos.length + (hasAudio ? 1 : 0) + (hasDrawing ? 1 : 0);
+  await sweepUnpaid(context.env);
+  await assertCanStore(context.env, context.request, { bytes: incomingBytes, classA });
+
   const id = crypto.randomUUID();
   const previewToken = randomToken();
   const viewToken = randomToken();
@@ -151,6 +163,7 @@ async function createOrder(context: EventContext<Env, string, unknown>) {
     )
     .run();
 
+  await recordStore(context.env, { bytes: incomingBytes, classA });
   return json({ previewPath: `/vista-previa/${previewToken}` }, 201);
 }
 
@@ -168,17 +181,28 @@ async function view(context: EventContext<Env, string, unknown>, token: string) 
   return json(present(order, token, false, priceLabel(context.env)));
 }
 
+function orderIdFromMediaKey(key: string) {
+  const match = key.match(/^(?:photo|audio|drawing)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+  return match?.[1] ?? null;
+}
+
+function orderOwnsKey(order: OrderRow, key: string) {
+  if (order.photo_key === key || order.audio_key === key || order.drawing_key === key) return true;
+  return Boolean(order.photos_json?.includes(`"${key}"`));
+}
+
 async function media(context: EventContext<Env, string, unknown>, key: string, url: URL) {
   const token = url.searchParams.get("token") ?? "";
-  const order = await context.env.DB.prepare(
-    "SELECT * FROM orders WHERE photo_key = ? OR audio_key = ? OR drawing_key = ? OR instr(ifnull(photos_json, ''), ?) > 0",
-  )
-    .bind(key, key, key, key)
-    .first<OrderRow>();
-  if (!order) return json({ error: "No encontrado." }, 404);
+  const orderId = orderIdFromMediaKey(key);
+  const order = orderId
+    ? await context.env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<OrderRow>()
+    : null;
+  if (!order || !orderOwnsKey(order, key)) return json({ error: "No encontrado." }, 404);
   const allowed = order.preview_token === token || (order.view_token === token && order.status === "paid");
   if (!allowed) return json({ error: "No autorizado." }, 403);
+  await assertCanRead(context.env, context.request);
   const object = await context.env.MEDIA.get(key);
+  if (object) await recordRead(context.env);
   if (!object) return json({ error: "No encontrado." }, 404);
   const headers = new Headers();
   headers.set("content-type", object.httpMetadata?.contentType || "application/octet-stream");
